@@ -1,3 +1,4 @@
+import {cover,resolve,adapt,guard} from './watch.ts'
 import {exercises as E, physical as P, postures, kinds, tasks, opening, follow, ratings, pieces, glyphs, ids, rules,
   type Kind, type Card, type Task, type Clue, type Piece, type Twist, type Posture} from './data.ts'
 import {drive} from './physics.ts'
@@ -24,7 +25,7 @@ export type Sim={
   heat:number, load:number, spent:Record<string,number>, mass:number, hull:number, exposure:number,
   litres:number, locked:boolean, hits:number, wastes:number, breaches:number, shots:number,
   stock:Record<Piece,number>, pressure:Record<Twist,number>, twists:Twist[], highWater:number,
-  autoNext:number, autoIndex:number, stress:boolean, pulse:number, ventedAt:number
+  nextWard:number, stress:boolean, pulse:number, ventedAt:number
 }
 export type Frame=Omit<Sim,'truth'> & {truth?:Sim['truth']}
 export const clamp=(x:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x))
@@ -60,7 +61,7 @@ export function start(seed=E.seed,stress=false):Sim{
     exposure:E.exposure,litres:P.ventMass,locked:false,hits:0,wastes:0,breaches:0,shots:0,
     stock:Object.fromEntries(Object.entries(pieces).map(([k,v])=>[k,v.count])) as Sim['stock'],
     pressure:{deep:0,echo:0,pulse:0,profile:0,ward:0,late:0},twists:[],highWater:E.initialHeat*P.sink,
-    autoNext:E.autoPeriod,autoIndex:0,stress,pulse:-1000,ventedAt:-1000}
+    nextWard:0,stress,pulse:-1000,ventedAt:-1000}
   opening.forEach((c,i)=>add(s,c,i))
   s.tracks[0].readings.push({key:'spectrum',glyph:1})
   if(stress){
@@ -89,10 +90,10 @@ function read(s:Sim,t:Track,key:Task,crew=false){
   if(key==='pulse' && s.twists.includes('pulse'))glyph=(glyph+2)%4
   if(key==='deep')t.grade=glyph
   const n=t.readings.filter(r=>r.key===key).length
-  if(key!=='deep' && random(s)<t.range/E.sector*.3)glyph=Math.floor(random(s)*4)
-  const factor=ratings[key]**(s.settings.discount?1/(1+n):1)
+  if(key!=='deep' && random(s)<t.range/E.sector*E.uncertainty)glyph=Math.floor(random(s)*4)
+  const factor=tasks[key].cost**(s.settings.discount?1/(1+n):1)
   t.scores[glyph]*=factor
-  if(key==='deep')t.scores[glyph]=Math.max(t.scores[glyph],5*Math.max(...t.scores))
+  if(key==='deep')t.scores[glyph]=Math.max(t.scores[glyph],E.sealBias*Math.max(...t.scores))
   t.scores=probabilities(t)
   t.readings.push({key,glyph})
   if(key==='profile'||key==='deep'||key==='pulse'){
@@ -106,7 +107,7 @@ function split(s:Sim,t:Track){
   if(!t.group)return
   for(let i=0;i<t.group;i++){
     const child=add(s,[i%2?'mimic':'sail',t.initial,t.bearing+6*(i+1),t.elevation-12+i*4,[18,34,34,14]],0)
-    child.due=t.due+35*(i+1)
+    child.due=t.due+E.splitOffset*(i+1)
     child.born=t.born
   }
   note(s,'Picket',name(t)+' resolved into '+(t.group+1)+' tracks.')
@@ -131,6 +132,7 @@ export function nextWave(s:Sim){
 }
 export function task(s:Sim,t:Track,key:Task,crew=false){
   const item=tasks[key]
+  if(key!=='pulse'&&t.due-s.t<=item.time)return 'Too little time on this card.'
   if(s.locked)return 'Thermal lock. Wait for cooling or vent.'
   if(s.posture==='EMCON'&&item.exposure)return 'EMCON holds active tasks.'
   if(s.jobs.some(j=>j.key===key||key==='deep'&&j.key==='focus'))return 'Station already tasked.'
@@ -147,6 +149,12 @@ export function order(s:Sim,a:Order):string{
   switch(a.type){
     case 'finish':s.end='Watch ended by officer';return ''
     case 'settings':{
+      if(a.value.standing&&(s.locked||s.posture==='EMCON'))return 'Standing wards unavailable in this posture or thermal lock.'
+      if(a.value.standing){
+        s.nextWard=s.t+E.reviewInterval
+        s.pressure.ward++
+        note(s,'Thermal','Standing wards enabled. Continuous heat load.')
+      }
       const old=s.settings
       s.settings={...old,...a.value}
       for(const t of s.tracks){
@@ -161,8 +169,9 @@ export function order(s:Sim,a:Order):string{
     }
     case 'stop':s.jobs=s.jobs.filter(j=>j.key!==a.key);return ''
     case 'posture':
-      if(a.value!=='EMCON'&&s.mass<=P.dry)return 'Propellant exhausted.'
+      if(a.value!=='EMCON'&&s.mass<=dryMass(s))return 'Propellant exhausted.'
       s.posture=a.value
+      if(a.value==='EMCON')s.settings.standing=false
       if(s.posture==='EMCON')s.jobs=s.jobs.filter(j=>j.key in tasks && !tasks[j.key as Task].exposure)
       s.load=power(s).net
       note(s,'Bridge','Posture changed to '+a.value+'.')
@@ -170,7 +179,7 @@ export function order(s:Sim,a:Order):string{
     case 'vent':
       if(!s.litres)return 'Water reserve spent.'
       if(s.heat<=0)return 'Sink already cold.'
-      s.heat=0;s.litres=0;s.locked=false;s.ventedAt=s.t
+      s.heat=0;s.mass-=s.litres;s.litres=0;s.locked=false;s.ventedAt=s.t
       s.exposure=Math.min(100,s.exposure+E.ventLamp)
       note(s,'Thermal','Jacket vented. Emergency water spent.')
       return ''
@@ -187,15 +196,19 @@ export function order(s:Sim,a:Order):string{
   }
 }
 
-function loads(s:Sim){
+function loads(s:Frame){
   const result:Record<string,number>={Hotel:postures[s.posture].load}
+  if(s.settings.standing){
+    result[pieces.wardA.label]=pieces.wardA.heat
+    result[pieces.wardB.label]=pieces.wardB.heat
+  }
   for(const j of s.jobs){
     const item=j.key in tasks?tasks[j.key as Task]:pieces[j.key as Piece]
     result[item.label]=item.heat
   }
   return result
 }
-export function power(s:Sim){
+export function power(s:Frame){
   const d=drive(s.posture,s.mass)
   const draw=Object.values(loads(s)).reduce((a,b)=>a+b)
   return {...d,draw,net:draw-d.cooling}
@@ -212,19 +225,21 @@ function integrate(s:Sim){
   s.heat=clamp(s.heat+s.load*E.tick,0,P.sink)
   s.highWater=Math.max(s.heat,s.highWater)
   s.exposure=clamp(s.exposure+postures[s.posture].exposure-E.coolExposure,0,100)
-  s.mass=Math.max(P.dry,s.mass-current.flow*E.tick)
-  if(s.mass===P.dry&&s.posture!=='EMCON'){
+  s.mass=Math.max(dryMass(s),s.mass-current.flow*E.tick)
+  if(s.mass===dryMass(s)&&s.posture!=='EMCON'){
     s.posture='EMCON'
+    s.settings.standing=false
     note(s,'Drive','Propellant exhausted. Coasting.')
   }
   if(!s.locked&&s.heat>=P.sink){
-    s.locked=true;s.jobs=[]
+    s.locked=true;s.jobs=[];s.settings.standing=false
     note(s,'Thermal','Sink saturated. Stations suspended until 70%.')
   }
   if(s.locked&&s.heat<P.sink*E.safeTemperature){
     s.locked=false;note(s,'Thermal','Stations restored.')
   }
 }
+export const dryMass=(s:Frame)=>P.dry-(P.ventMass-s.litres)
 function manager(s:Sim){
   if(!s.settings.manager||s.locked||s.t<E.scanEvery||s.t%E.scanEvery!==0)return
   const queue=s.tracks.filter(t=>!t.manual && t.grade===-1 && !t.cover && !s.jobs.some(j=>j.id===t.id))
@@ -234,10 +249,6 @@ function manager(s:Sim){
   if(t)task(s,t,t.group||!t.range||t.readings.length%2?'profile':'spectrum',true)
 }
 
-function cover(_s:Sim,_t:Track,_key:Piece){return 'Station offline.'}
-function resolve(_s:Sim,_t:Track){}
-function adapt(_s:Sim){}
-function guard(_s:Sim){}
 
 function step(s:Sim){
   s.t+=E.tick

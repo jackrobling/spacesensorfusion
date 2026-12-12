@@ -39,5 +39,5 @@ test('thermal lock, recovery, sprint and vent bounds',()=>{
   assert.equal(s.litres,0)
   advance(s,1500)
   assert.equal(s.posture,'EMCON')
-  assert.equal(s.mass,physical.dry)
+  assert.equal(s.mass,physical.dry-physical.ventMass)
 })

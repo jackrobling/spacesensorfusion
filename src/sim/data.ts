@@ -23,12 +23,13 @@ export const exercises = {
   split: 425, preparation: 240, autoPeriod: 80, scanEvery: 95,
   initialHeat: .28, exposure: 12, coolExposure: .025, maxLog: 400,
   safeTemperature: .7, baseHit: 13, maxHull: 100, maxExposure: 100,
-  heatLock: .95, autoReserve: 2, backgroundDraw: 6,
-  coolingDuration: 36, ventCost: 90000, ventLamp: 42,
-  maxSparks: 10, maxContacts: 220, sector: 300000, rangeFloor: .08,
+  coolingDuration: 36, ventLamp: 42, bright: 75,
+  maxContacts: 220, sector: 300000, rangeFloor: .08,
+  crewBias: 5, sealBias: 5, uncertainty: .3, splitOffset: 35,
+  reviewInterval: 175, crewLead: 400, wingSize: 3,
   scoring: {hull: 10, correct: 100, waste: 35, breach: 25000, cleared: 60},
   watch: ['First contact','The procession','False dawn','Last light'],
-  defaults: { manager:true, autoId:true, watch:true, threshold:80, discount:true, trust:50, doctrine:'Single' as 'Single'|'Pair' },
+  defaults: { manager:true, autoId:true, watch:true, standing:false, threshold:80, discount:true, trust:50, doctrine:'Single' as 'Single'|'Pair' },
 }
 export const tasks = {
   spectrum: {label:'Spectrum', symbol:'activity', time:42, cost:1.6, heat:8, exposure:0, tier:'Low', hint:'Read a new glyph from the spectrum.'},

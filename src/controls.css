@@ -19,10 +19,6 @@
   font: 16px var(--mono);
   color: #7996ad;
 }
-.inspect .viewtools,
-.inspect #legend {
-  display: none;
-}
 .inspect #shipdata {
   display: flex;
   justify-content: center;
@@ -49,30 +45,17 @@
   letter-spacing: 0;
 }
 dialog {
-  background: #0b1622;
+  background: var(--panel);
   border: 1px solid #364e63;
   color: var(--white);
   box-shadow: 0 18px 80px #000b;
-  border-radius: 9px;
+  border-radius: 2px;
   width: min(528px, 93vw);
   max-height: 89dvh;
   padding: 0;
 }
 dialog::backdrop {
   background: #01060ccd;
-}
-.identity {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-#until {
-  font: 11px var(--mono);
-  color: var(--muted);
-  letter-spacing: 0.25px;
-}
-#until.urgent {
-  color: var(--amber);
 }
 .dialogHead {
   position: sticky;
@@ -83,7 +66,7 @@ dialog::backdrop {
   min-height: 60px;
   padding: 10px 22px;
   z-index: 1;
-  background: #101e2d;
+  background: var(--light);
   border-bottom: 1px solid var(--edge);
 }
 .dialogHead h2 {
@@ -142,7 +125,7 @@ dialog::backdrop {
   background: #142639;
 }
 .primary {
-  border-radius: 5px;
+  border-radius: 2px;
   background: var(--cyan);
   color: #06212a;
   font-weight: 700;
@@ -204,7 +187,7 @@ output {
 .menu button {
   padding: 12px;
   justify-content: start;
-  border-radius: 5px;
+  border-radius: 2px;
   gap: 14px;
 }
 .menu .icon:first-child {
@@ -214,7 +197,7 @@ output {
   margin-left: auto;
 }
 .mission {
-  background: linear-gradient(132deg, #163040, #101c2a);
+  background: var(--light);
   padding: 18px 21px;
   border-left: 2px solid var(--cyan);
 }
@@ -260,7 +243,7 @@ kbd {
   font: 12px var(--mono);
   padding: 0 4px;
   border: 1px solid #42546a;
-  border-radius: 3px;
+  border-radius: 2px;
   background: #1d2c3b;
 }
 .entry {
@@ -313,7 +296,7 @@ kbd {
   background: #11202e;
   border: 1px solid var(--line);
   padding: 10px 14px;
-  border-radius: 4px;
+  border-radius: 2px;
   font-size: 12px;
 }
 .stats b {
@@ -344,460 +327,7 @@ kbd {
 .records th {
   color: var(--cyan);
 }
-#detail .vote .mark {
-  opacity: 0.95;
-}
-@media (max-height: 930px) {
-  :root {
-    --head: 59px;
-    --foot: 68px;
-    --pad: 17px;
-  }
-  .heading {
-    min-height: 45px;
-  }
-  .row {
-    height: clamp(34px, calc((100dvh - 415px) / 10), 45px);
-  }
-  #detail > section,
-  .summary {
-    padding-block: 12px;
-  }
-  #orders {
-    min-height: 0;
-  }
-  .vote {
-    min-height: 30px;
-  }
-  .tabs {
-    height: 43px;
-  }
-  .taskGrid {
-    padding-top: 13px;
-    gap: 7px;
-  }
-  .taskGrid button {
-    min-height: 36px;
-  }
-  #taskInfo,
-  #taskInfo button {
-    height: 40px;
-  }
-  .facts {
-    margin-top: 12px;
-  }
-  .meter {
-    margin-bottom: 13px;
-  }
-  .centre {
-    grid-template-rows: minmax(0, 1fr) 42px;
-  }
-  .bottomTools {
-    bottom: 15px;
-  }
-}
-@media (max-height: 775px) {
-  :root {
-    --head: 54px;
-    --foot: 62px;
-    --pad: 16px;
-  }
-  .crest {
-    width: 32px;
-    height: 34px;
-  }
-  .brand {
-    font-size: 15px;
-  }
-  .brand small {
-    font-size: 9.5px;
-    margin-top: 2px;
-  }
-  .heading {
-    min-height: 40px;
-    font-size: 11px;
-  }
-  .columns {
-    min-height: 30px;
-  }
-  .health {
-    padding-bottom: 13px;
-  }
-  .bar {
-    margin-top: 5px;
-    height: 5px;
-  }
-  .meter {
-    margin-bottom: 11px;
-  }
-  .row {
-    height: clamp(32px, calc((100dvh - 362px) / 10), 41px);
-  }
-  #trackName {
-    font-size: 19px;
-  }
-  .facts {
-    margin-top: 9px;
-    font-size: 11px;
-  }
-  .facts b {
-    font-size: 12px;
-    margin-top: 2px;
-  }
-  #detail > section,
-  .summary {
-    padding-block: 10px;
-  }
-  .sub {
-    margin-bottom: 8px;
-  }
-  #chart {
-    height: 50px;
-  }
-  .classify .sub {
-    margin-bottom: 4px;
-  }
-  .vote {
-    min-height: 27px;
-    max-height: 35px;
-  }
-  .taskGrid,
-  .taskGrid.def {
-    padding-top: 10px;
-    gap: 6px;
-  }
-  .taskGrid button {
-    min-height: 33px;
-  }
-  .taskGrid.def button {
-    min-height: 29px;
-  }
-  .tabs {
-    height: 37px;
-  }
-  #taskInfo,
-  #taskInfo button {
-    height: 34px;
-  }
-  .bottomTools {
-    bottom: 11px;
-  }
-  #camHelp {
-    display: none;
-  }
-  .centre {
-    grid-template-rows: minmax(0, 1fr) 39px;
-  }
-  .clock strong {
-    font-size: 19px;
-    margin-top: 1px;
-  }
-  .play {
-    width: 38px;
-    height: 38px;
-  }
-}
-@media (max-width: 1190px) {
-  :root {
-    --left: 222px;
-    --right: 280px;
-    --pad: 14px;
-  }
-  nav {
-    gap: 3px;
-    margin: 0;
-  }
-  nav button {
-    padding: 0 11px;
-  }
-  .brand {
-    font-size: 15px;
-    letter-spacing: 0.9px;
-  }
-  .options {
-    gap: 2px;
-  }
-  .row {
-    font-size: 12px;
-  }
-  .row span {
-    gap: 6px;
-  }
-  .facts b {
-    font-size: 12px;
-  }
-  .taskGrid button {
-    font-size: 12px;
-    gap: 6px;
-    padding: 0 7px;
-  }
-  .bottomTools {
-    bottom: 11px;
-  }
-  #legend {
-    gap: 10px;
-  }
-  #legend span {
-    font-size: 11px;
-  }
-  header,
-  footer {
-    padding: 0 14px;
-  }
-  footer {
-    gap: 13px;
-  }
-  .timeline {
-    margin: 0 6px;
-  }
-  #speeds button {
-    min-width: 34px;
-    padding: 0 8px;
-  }
-  .clock {
-    min-width: 102px;
-  }
-  #remaining {
-    font-size: 10px;
-  }
-  #watchName {
-    max-width: 100px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-  }
-  #legend span {
-    gap: 3px;
-  }
-}
-@media (max-width: 960px) {
-  :root {
-    --head: 54px;
-    --foot: 64px;
-  }
-  main {
-    display: block;
-    position: relative;
-  }
-  .centre {
-    height: 100%;
-  }
-  nav {
-    display: none;
-  }
-  .options .outline {
-    margin-right: 3px;
-  }
-  #left,
-  #right {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: min(335px, 92vw);
-    display: none;
-    box-shadow: 0 0 28px #0009;
-  }
-  #left {
-    left: 0;
-  }
-  #right {
-    right: 0;
-  }
-  .mobile {
-    display: flex !important;
-    padding: 6px;
-    margin-left: 6px;
-  }
-  #app.trackPanel #left,
-  #app.details #right,
-  #app.trackPanel #veil,
-  #app.details #veil {
-    display: flex !important;
-  }
-  #veil {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    background: #02081391;
-  }
-  #mobilebar {
-    display: flex !important;
-    position: absolute;
-    inset: auto 10px 8px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  #mobilebar button {
-    height: 32px;
-    border-radius: 4px;
-    padding: 0 11px;
-    border: 1px solid var(--edge);
-    background: #0d1925f5;
-    font-size: 12px;
-  }
-  .bottomTools {
-    bottom: 53px;
-  }
-  #camHelp {
-    display: none;
-  }
-  #legend span {
-    font-size: 10px;
-  }
-  .timeline,
-  .autos .auto span {
-    display: none;
-  }
-  .autos {
-    margin-left: auto;
-  }
-  #speeds {
-    margin: auto;
-  }
-  .clock {
-    min-width: 85px;
-  }
-  .clock strong {
-    font-size: 17px;
-  }
-  .eyebrow {
-    font-size: 9px;
-  }
-  .row {
-    height: 42px;
-  }
-  .zoom,
-  .viewtools {
-    top: 12px;
-  }
-  .zoom {
-    right: 12px;
-  }
-  .viewtools {
-    left: 12px;
-  }
-  .inspect #shipdata {
-    bottom: 66px;
-  }
-  .posture select {
-    min-width: 142px;
-  }
-  #detail > section,
-  .summary {
-    padding-block: 12px;
-  }
-  #taskInfo {
-    height: 43px;
-  }
-  #toast {
-    white-space: normal;
-    width: max-content;
-    bottom: 64px;
-  }
-}
 @media (max-width: 660px) {
-  :root {
-    --foot: 60px;
-  }
-  header,
-  footer {
-    padding: 0 11px;
-    gap: 9px;
-  }
-  .crest {
-    width: 29px;
-  }
-  .brand {
-    font-size: 13px;
-    letter-spacing: 0.45px;
-    gap: 7px;
-  }
-  .brand small {
-    font-size: 9px;
-    margin-top: 3px;
-  }
-  .options span,
-  .options [data-a='full'],
-  .auto .icon {
-    display: none;
-  }
-  .options .outline {
-    border: 0;
-    background: none;
-    padding: 0 7px;
-  }
-  .options .tool {
-    width: 28px;
-  }
-  #speeds button {
-    font-size: 11px;
-    min-width: 29px;
-    padding: 0 6px;
-  }
-  #speeds [data-a='speed-10'],
-  #speeds [data-a='speed-300'] {
-    display: none;
-  }
-  .autos {
-    gap: 7px;
-  }
-  .play {
-    width: 35px;
-    height: 35px;
-  }
-  .clock {
-    min-width: 73px;
-  }
-  .clock strong {
-    font-size: 15px;
-  }
-  .eyebrow {
-    font-size: 8px;
-    letter-spacing: 0.7px;
-  }
-  .autos .tool {
-    width: 26px;
-    padding-left: 5px;
-  }
-  #legend {
-    gap: 8px;
-  }
-  #legend .mark {
-    width: 12px;
-  }
-  #legend span {
-    gap: 4px;
-    font-size: 10px;
-  }
-  #latest {
-    gap: 8px;
-  }
-  #latest small {
-    display: none;
-  }
-  #ticker {
-    padding: 0 12px;
-    font-size: 12px;
-  }
-  #mobilebar button {
-    padding: 0 9px;
-    font-size: 11px;
-    gap: 5px;
-  }
-  #modelLabel h1 {
-    font-size: 22px;
-  }
-  #shipdata div {
-    font-size: 9px;
-    letter-spacing: 0;
-  }
-  #shipdata b {
-    font-size: 11px;
-  }
-  .inspect #shipdata {
-    gap: 13px;
-  }
   .dialogBody {
     padding: 14px 16px 20px;
     font-size: 13px;
@@ -841,35 +371,5 @@ kbd {
   }
   .mission h2 {
     font-size: 20px;
-  }
-}
-@media (max-width: 400px) {
-  #speeds [data-a='speed-30'],
-  .auto {
-    display: none;
-  }
-  #legend {
-    gap: 6px;
-  }
-  #legend span {
-    gap: 2px;
-  }
-}
-@media (max-height: 530px) {
-  :root {
-    --head: 42px;
-    --foot: 45px;
-  }
-  #ticker,
-  .bottomTools,
-  #shipdata {
-    display: none !important;
-  }
-  .centre {
-    grid-template-rows: minmax(0, 1fr);
-  }
-  #mobilebar button,
-  .seg button {
-    height: 26px;
   }
 }

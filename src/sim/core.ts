@@ -58,7 +58,7 @@ function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: C
     counted: false,
   }
   if (kind === 'pilgrim' || kind === 'liner' || kind === 'courier') {
-    t.readings.push({ key: 'registry', glyph: 3 })
+    t.readings.push({ at: s.t, key: 'registry', glyph: 3 })
     t.scores[3] *= ratings.registry ** ((s.settings.trust - E.defaults.trust) / 25)
   }
   if (s.t > 0) assess(s, t)
@@ -73,6 +73,7 @@ export function start(seed = E.seed, stress = false): Sim {
     wave: 0,
     id: 104,
     tracks: [],
+    samples: [],
     archive: [],
     truth: {},
     jobs: [],
@@ -101,7 +102,7 @@ export function start(seed = E.seed, stress = false): Sim {
     ventedAt: -1000,
   }
   opening.forEach((c, i) => add(s, c, i))
-  s.tracks[0].readings.push({ key: 'spectrum', glyph: 1 })
+  s.tracks[0].readings.push({ at: s.t, key: 'spectrum', glyph: 1 })
   if (stress) {
     while (s.tracks.length < E.maxContacts) {
       const t = add(
@@ -123,6 +124,7 @@ export function start(seed = E.seed, stress = false): Sim {
   note(s, 'Picket', 'HMS Iris and HMS Hebe on station.')
   note(s, 'Ops', 'Picture established. ' + s.tracks.length + ' tracks in volume.')
   s.load = power(s).net
+  sample(s)
   return s
 }
 
@@ -144,7 +146,7 @@ function read(s: Sim, t: Track, key: Task, crew = false) {
   t.scores[glyph] *= factor
   if (key === 'deep') t.scores[glyph] = Math.max(t.scores[glyph], E.sealBias * Math.max(...t.scores))
   t.scores = probabilities(t)
-  t.readings.push({ key, glyph })
+  t.readings.push({ at: s.t, key, glyph })
   if (key === 'profile' || key === 'deep' || key === 'pulse') {
     t.range = t.initial
     if (t.group) split(s, t)
@@ -299,6 +301,26 @@ export function power(s: Frame) {
   const draw = Object.values(loads(s)).reduce((a, b) => a + b)
   return { ...d, draw, net: draw - d.cooling }
 }
+// Keep one half-hour of actual readings, independent of browser frame rate and time compression.
+export const samplePeriod = 30
+export const sampleWindow = 1800
+export function instruments(s: Frame) {
+  const { draw, cooling, net } = power(s)
+  return {
+    t: s.t,
+    hull: s.hull,
+    heatGJ: s.heat / 1000,
+    exposure: s.exposure,
+    propellant: (s.mass - dryMass(s)) / 1000,
+    draw,
+    cooling,
+    net,
+  }
+}
+function sample(s: Sim) {
+  s.samples.push(instruments(s))
+  if (s.samples.length > sampleWindow / samplePeriod + 1) s.samples.shift()
+}
 function integrate(s: Sim) {
   const current = drive(s.posture, s.mass)
   const load = loads(s)
@@ -373,6 +395,7 @@ function step(s: Sim) {
     }
   }
   if (s.tracks.some((t) => t.due <= s.t)) s.tracks = s.tracks.filter((t) => t.due > s.t)
+  if (s.t % samplePeriod === 0) sample(s)
   if (!s.hull) s.end = 'Parcae lost'
   else if (s.t === E.duration) s.end = 'Watch complete'
 }

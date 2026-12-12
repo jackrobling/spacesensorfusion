@@ -101,18 +101,20 @@ function brief() {
    `<ol><li>Select a track. Compare its four possible identities and request a clue under <b>Sensors</b>. Press <b>Play</b> to run the clock. Pause whenever you need to think.</li>
  <li>Click a classification to assign your ID. A manual mark stays until you release it. A cluster opens into new cards after a Profile or with time.</li>
  <li>Use <b>Defence</b> to spend a game piece on a track. A shield marks cover. Auto-watch spends reserves on hostile IDs with 80 seconds left. The crew can be fooled.</li>
- <li>Watch the heat sink. At 100% powered jobs stop until the sink drops below 70%. Sprint spends propellant to cool quickly. Ship details includes a single emergency vent.</li></ol>`,
+ <li>Watch the heat sink. At 100% powered jobs stop until the sink drops below 70%. Sprint spends propellant to cool quickly. Open Systems for the emergency vent.</li></ol>`,
  )}
  <div class="key">${legend}</div>
- ${block('Reading a spectrum', 'The tallest peak is the last clue. Each band votes for one class. These are fictional signatures. Decoys can carry a false face and registry stamps can lie. A Deep scan reveals the true seal.')}
+ ${block('Reading the register', 'N counts clues. The four bars in WRDC show the score for each possible identity in the order below. Max% is the largest score, even if the assigned ID differs. A dash means unassigned. GR marks a cluster. Select a column heading to sort or a total to filter the list.')}
+ ${block('Reading the evidence', 'Read the newest clue first. Each glyph supports a class. The grade describes the cost to imitate it. Decoys can carry false signatures and registry stamps can lie. A Deep scan reveals the true seal.')}
  <div class="bandsKey">${glyphs.map((g, n) => '<div>' + mark(n, 16) + g + ' → ' + ids[n] + '</div>').join('')}</div>
- ${block('Controls', 'Drag to orbit. Shift-drag or use two fingers to pan. Scroll or pinch to zoom. Tap a symbol to inspect its record. A dashed line means bearing only.')}
+ ${block('Controls', 'Drag to orbit in 3D or pan in Plan. Shift-drag or use two fingers to pan in 3D. Scroll or pinch to zoom. Tap a symbol in either plot. The lower strip shows bearing across and elevation up. A dashed line extending past a symbol marks a missing range.')}
  <p><kbd>Space</kbd> Clock &nbsp; <kbd>← →</kbd> Select &nbsp; <kbd>Shift + arrows</kbd> Orbit &nbsp; <kbd>1–4</kbd> Assign ID &nbsp; <kbd>0</kbd> Re-centre &nbsp; <kbd>I</kbd> Ship &nbsp; <kbd>L</kbd> Log</p>
  ${tabs(btn('close', 'Return to plot'), strong('begin', icon('play') + 'Start clock'))}`
 }
 function systems(s: Frame) {
   const d = power(s)
   return (
+    '<p>Traces show 30 minutes at 30-second intervals plus the current reading. Each line spans its own printed low and high. Drive baselines exclude station loads.</p>' +
     row('Posture', s.posture) +
     row('Retained mass', num(s.mass / 1000) + ' t') +
     row('Propellant remaining', num((s.mass - dryMass(s)) / 1000) + ' t') +
@@ -137,13 +139,9 @@ function systems(s: Frame) {
 function readings(s: Frame, t?: Track) {
   if (!t) return 'No track selected.'
   const data = t.readings
-    .map((r, index) =>
+    .map((r) =>
       row(
-        String(index + 1).padStart(2, '0') +
-          ' · ' +
-          (r.key === 'registry' ? 'Registry' : tasks[r.key].label) +
-          ' / ' +
-          grades[r.key],
+        time(r.at) + ' · ' + (r.key === 'registry' ? 'Registry' : tasks[r.key].label) + ' / ' + grades[r.key],
         mark(r.glyph, 14) + glyphs[r.glyph] + ' · ' + ids[r.glyph],
       ),
     )
@@ -155,7 +153,7 @@ function readings(s: Frame, t?: Track) {
     row('Cover', pieces[t.cover as Piece]?.label || 'None') +
     block(
       'Clues in order · cost to imitate',
-      data || 'No readings yet. The spectrum shows the leading estimate.',
+      data || 'No clues recorded. Weights reflect the initial estimate.',
     ) +
     (t.grade >= 0 ? '<p>Verified seal · ' + ids[t.grade] + '</p>' : '') +
     block(

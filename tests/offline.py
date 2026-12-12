@@ -29,6 +29,27 @@ with sync_playwright() as pw:
     if options.capture:
         page.wait_for_timeout(750)
         page.screenshot(path=options.capture)
+    assert page.locator("#list .row").count() == 10
+    assert page.locator("#list .weights b").count() == 40
+    assert page.locator(".channel svg").count() == 7
+    assert page.locator("#latest div").count() == 3
+    assert page.locator("#history .observation").count() == 1
+    assert "00:00:00" in page.locator("#history").inner_text()
+    assert page.locator("#meter-heatGJ polyline").get_attribute("points").count(" ") == 0
+    press("view-Unknown")
+    assert page.locator("#list .row").count() == 5
+    press("view-All")
+    press("sort-due")
+    press("sort-due")
+    assert page.locator("#list .row").first.get_attribute("data-a") == "pick-113"
+    press("sort-id")
+    # Choose T-108 on the bearing/elevation view, then check both linked views.
+    profile = page.locator("#elevation")
+    box = profile.bounding_box()
+    profile.click(position={"x": 39 + 82/360*(box["width"]-58), "y": 8 + (45-9)/90*(box["height"]-30)})
+    assert "T-108" in page.locator("#trackName").inner_text()
+    assert page.locator("#list .selected").get_attribute("data-a") == "pick-108"
+    assert page.locator("#history .observation").count() == 0
     press("brief")
     assert "Operation Janus" in page.locator("dialog").inner_text()
     press("close")
@@ -40,6 +61,8 @@ with sync_playwright() as pw:
     page.wait_for_function('document.getElementById("glyph").textContent.includes("Veil · 1")')
     press("play")
     page.wait_for_function('document.getElementById("status").textContent === "PAUSED"')
+    assert "00:02:30" in page.locator("#history").inner_text()
+    assert page.locator("#meter-heatGJ polyline").get_attribute("points").count(" ") >= 5
     press("defence")
     press("cover-screen")
     press("close")
@@ -51,7 +74,11 @@ with sync_playwright() as pw:
     press("ship")
     page.select_option("#posture", "Cruise")
     page.wait_for_function('document.getElementById("shipdata").textContent.includes("100%")')
+    page.wait_for_selector("#viewport canvas.model")
     press("plot")
+    press("3d")
+    press("posture-Combat")
+    page.wait_for_function('document.getElementById("posture").value === "Combat"')
     press("settings")
     press("stress")
     press("exercise")
@@ -68,7 +95,9 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if width < 960:
             press("trackPanel")
+            assert page.locator("#left").evaluate("n => n.scrollWidth <= n.clientWidth")
             press("pick-104")
+            assert page.locator("#right").evaluate("n => n.scrollWidth <= n.clientWidth")
             assert page.locator("#right").is_visible()
             press("closePanels")
     if options.full:

@@ -6,21 +6,25 @@ Save `Picture-Compiler.html` and open it in a current desktop browser. That one 
 
 ![HMS Parcae tactical plot during the first watch](docs/plot.png)
 
+[Console research and field guide](docs/console-design.md) · [Plan view with live history](docs/plan.png)
+
+The desktop display keeps the track register, 3D plot, elevation strip, engineering history, selected record and watch log visible together. The [research notes](docs/console-design.md) explain which decisions came from public submarine and airborne workspace references and Edward Tufte’s work.
+
 ## Stand the watch
 
 It is 2223. You have three hours aboard HMS *Parcae* (C72) to make sense of a changing picture, protect civil traffic and keep the ship intact. A watch takes three minutes at the default 60× speed. It starts paused.
 
-1. Open **Briefing** for the spectrum key. Select a track on the plot or in the list.
-2. Request a clue under **Sensors**. Press **Space** or the play button to advance time. The countdown alongside the track ID shows time remaining on that card.
+1. Open **Briefing** for the field key. Select a track in the register, the 3D plot or the elevation strip. Click a column heading to sort and a class total to filter the register.
+2. Request a clue under **Sensors**. Press **Space** or the play button to advance time. The record shows elapsed times and a countdown. The evidence rows show where each clue came from and when it arrived.
 3. Select a classification to override the crew. **Release** hands the track back. **Defence** spends game pieces. Orders against civil cards carry the largest penalty.
-4. Watch the heat bars. Open **Ship status → Details** for power, cooling, exposure and the single emergency vent. Use the bottom-right controls to end the watch early or restart. Refreshing the file resets the watch.
+4. Watch the engineering trends. Compare the four drive baselines at the current ship mass. Select a row to change posture. Open **Engineering → Systems** for the emergency vent. Use the bottom-right controls to end the watch early or restart. Refreshing the file resets the watch.
 
-Drag to orbit. Shift-drag or use two fingers to pan. Scroll or pinch to zoom. The arrow keys select tracks, Shift and arrows orbit, 1–4 assign IDs, 0 centres the view, I inspects Parcae and L opens the log. On narrow screens open the **Tracks** and **Track** drawers.
+Drag to orbit in **3D** or pan in **Plan**. Shift-drag or use two fingers to pan. Scroll or pinch to zoom. The arrow keys select tracks, Shift and arrows orbit, 1–4 assign IDs, 0 centres the view, I inspects Parcae and L opens the log. On narrow screens open the **Tracks** and **Track** drawers.
 
 ## Model and scope
 
 - The seeded simulation runs at one simulated second per tick in an embedded worker. The four phases use authored cards, abstract defence pieces, fictional spectrum glyphs and scripted arrival times. The confidence bars are game scores. The debrief reveals the cards and the score breakdown. There is one single-player scenario.
-- Numbers on the plot are scenario kilometres. Radial positions are compressed for readability. Symbols and the central ship are enlarged. Ellipses indicate uncertainty for play and are illustrative. The inspection view has its own scale.
+- Numbers on the plot are scenario kilometres. Radial positions are compressed for readability. Symbols are enlarged. Range trails connect the opening and current distances. Optional uncertainty ellipses are illustrative. The inspection view has its own scale.
 - The drive uses the [ideal jet assumptions and mass budget](docs/phase-0.md#physics-checks-and-proposed-corrections). The starting mass is 2,018 t. Propellant use changes acceleration. Sprint deploys all four wings. Cruise, Combat and Sprint draw from the same reserve. The nominal load includes an expendable 90 t vent reserve. Venting is a one-use game reset of stored heat.
 - The [thermal model and cited calculations](docs/phase-0.md#physics-checks-and-proposed-corrections) use a half-frozen 536 t jacket, a 27 K rise after melting and a rounded 150 GJ capacity. Cooling uses normal hydrogen at 0.1 MPa. Station loads are scenario values. Radiator flux, ideal heat-pump work and sail drift are reference tests. The fictional fusion plant does not model every energy loss.
 - The 220-track trial is under **Settings**. The plot reduces labels and detail for crowded scenes. Real phone performance is unmeasured. WebGL 2 is preferred. A software fallback projects the same model.

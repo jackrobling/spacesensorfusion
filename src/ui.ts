@@ -1,4 +1,5 @@
-import { badge, icon as i, mark, colour, km, num, time, className } from './art.ts'
+import { engineering, updateInstruments } from './instruments.ts'
+import { icon as i, mark, colour, km, num, time, className } from './art.ts'
 import {
   exercises as E,
   ids,
@@ -7,11 +8,11 @@ import {
   tasks,
   pieces,
   glyphs,
+  grades,
   type Task,
   type Piece,
 } from './sim/data.ts'
-import { name, leader, confidence, probabilities, type Track, type Frame } from './sim/core.ts'
-import { power, dryMass } from './sim/core.ts'
+import { name, power, dryMass, confidence, probabilities, type Track, type Frame } from './sim/core.ts'
 
 export const el = (id: string) => document.getElementById(id)!
 export const act = (a: string, body: string, title = '', css = '') =>
@@ -40,100 +41,147 @@ export function put(id: string, body: string) {
   if (focused)
     n.querySelector<HTMLButtonElement>('[data-a="' + focused + '"]')?.focus({ preventScroll: true })
 }
-export const meter = (id: string, label: string, key: string) =>
-  '<div class="meter"><div>' +
-  i(key, 15) +
-  label +
-  '<b id="' +
-  id +
-  '"></b></div><div class="bar"><div id="' +
-  id +
-  'Bar"></div></div></div>'
 export const choices = (key: string, values: string[], current: string) =>
   values.map((k) => act(key + '-' + k, k, '', k === current ? 'chosen' : '')).join('')
 export const legend = [5, 0, 2, 3, 4]
   .map((id) => '<span>' + mark(id, 14) + className[id].replace('Warship', 'Hostile') + '</span>')
   .join('')
 
+const stack = (label: string, id: string) => `<div>${label}<b id="${id}"></b></div>`
+const heading = (k: string, label: string, title: string) => act('sort-' + k, label, 'Sort by ' + title)
 export function layout() {
   return `
  <header>
-   <div class="brand">${badge}<div>PICTURE <b>COMPILER</b><small>HMS PARCAE <em>/</em> C72</small></div></div>
-   <nav>${act('plot', i('orbit', 18) + 'Tactical plot', '', 'current')}${act('ship', i('box', 18) + 'Ship view')}${act('log', i('log', 17) + 'Event log')}</nav>
-   <div class="options">${act('brief', i('book') + '<span>Briefing</span>', 'Watch briefing', 'outline')}${tool('sound', 'mute', 'Toggle sound')}${tool('settings', 'settings', 'Watch settings', 18)}${tool('full', 'max', 'Full screen')}</div>
+   <div class="brand">HMS PARCAE <b>C72</b><span>Picture compiler</span></div>
+   <nav>${act('plot', 'Plot', '', 'current')}${act('ship', 'Ship view')}${act('log', 'Event log')}${act('brief', 'Briefing', 'Watch briefing')}</nav>
+   <div class="options"><span>JANUS &nbsp; 12 JUL 2223</span>${tool('sound', 'mute', 'Toggle sound')}${tool('settings', 'settings', 'Watch settings')}${tool('full', 'max', 'Full screen')}</div>
  </header>
  <main>
  <div id="veil" data-a="closePanels"></div>
  <aside id="left">
    <section class="tracks">
-    <div class="heading">${i('radar', 18)}Track list <small id="count"></small>${tool('filter', 'sort', 'Filter tracks')}${act('closePanels', i('x'), 'Close tracks', 'mobile')}</div>
+    <div class="heading">Track register <b id="count"></b><small id="census"></small>${tool('filter', 'sort', 'Filter tracks')}${act('closePanels', i('x'), 'Close tracks', 'mobile')}</div>
     <div hidden id="filterMenu" class="popover"></div>
     <div class="columns">
-     ${act('sort-id', 'Track', 'Sort by track')}${act('sort-range', 'Range <small>km</small>', 'Sort by range')}${act('sort-conf', 'Conf.', 'Sort by confidence')}
+     ${heading('id', 'Track', 'track')}${heading('class', 'ID', 'assigned class')}${heading('bearing', 'Brg°', 'bearing')}${heading('elev', 'El°', 'elevation')}${heading('range', 'km', 'range in km')}
+     ${heading('clues', 'N', 'number of readings')}<span title="Class weights · Warship / Raider / Decoy / Civil">WRDC</span>${heading('conf', 'Max%', 'largest class score')}${heading('due', 'Left', 'time remaining')}
     </div>
     <div id="list"></div>
+    <div id="totals" aria-label="Filter by identity"></div>
    </section>
    <section class="health">
-    <div class="heading">${i('shield', 17)}Ship status ${act('systems', 'Details ' + i('right', 14), 'Ship details', 'link')}</div>
-    ${meter('hull', 'Hull integrity', 'shield')}${meter('heat', 'Heat sink', 'temp')}
-    <label class="posture">Posture <div><select id="posture" aria-label="Ship posture">${Object.keys(postures)
-      .map((v) => '<option>' + v + '</option>')
-      .join('')}</select>${i('down', 14)}</div></label>
+    <div class="heading">Engineering <small id="sink"></small>${act('systems', 'Systems ' + i('right', 12), 'Ship details', 'link')}</div>
+    ${engineering()}
    </section>
  </aside>
  <section class="centre">
+   <div class="viewtools">
+     <div class="seg" id="projection">${act('3d', '3D', 'Three-dimensional view', 'on')}${act('2d', 'Plan', 'Bearing and slant range')}</div>
+     ${act('layers', 'Layers' + i('down', 13), 'Plot layers')}
+     <div id="layersMenu" class="popover" hidden></div>
+     <span id="viewReadout"></span>
+     ${tool('out', 'minus', 'Zoom out')}${tool('in', 'plus', 'Zoom in')}${tool('reset', 'centre', 'Reset camera')}
+   </div>
    <div class="stage">
     <div id="viewport"></div>
-    <div class="viewtools">
-     <div class="seg" id="projection">${act('3d', i('box', 15) + '3D', 'Three-dimensional view', 'on')}${act('2d', '2D', 'Top-down view')}</div>
-     ${act('layers', i('layers') + '<span>Layers</span>' + i('down', 13), 'Plot layers', 'outline')}
-     <div id="layersMenu" class="popover" hidden></div>
-    </div>
-    <div class="zoom">${tool('in', 'plus', 'Zoom in')}${tool('out', 'minus', 'Zoom out')}${tool('reset', 'centre', 'Reset camera')}</div>
     <div id="modelLabel"><small>TYPE 72 &nbsp;/&nbsp; HEAVY CRUISER</small><h1>HMS Parcae <em>C72</em></h1></div>
-    <div id="shipdata"></div><div class="bottomTools"><span id="legend">${legend}</span><span id="camHelp">${i('mouse', 14)} Drag to orbit &nbsp; · &nbsp; Shift to pan &nbsp; · &nbsp; Scroll to zoom</span></div>
+    <div id="shipdata"></div>
     <div id="warning" hidden></div>
-    <div id="mobilebar">${act('trackPanel', i('panelL') + 'Tracks')}${act('plot', i('orbit'), 'Tactical plot')}${act('ship', i('box'), 'Ship view')}${act('details', 'Track ' + i('panelR'))}</div>
     <div id="toast" role="status"></div>
    </div>
-   <button data-a="log" id="ticker"><span class="signal">${i('activity', 18)}</span><span id="latest"></span>${i('right', 16)}</button>
+   <div id="profile"><canvas id="elevation" aria-label="Elevation by bearing in degrees. Select a symbol for its track."></canvas></div>
+   <div id="journal">
+    <div class="heading">Watch log <small id="logStats"></small>${act('log', 'Full log ' + i('right', 12), 'Event log', 'link')}</div>
+    <div id="latest"></div>
+   </div>
+   <div id="mobilebar">${act('trackPanel', i('panelL') + 'Tracks')}${act('plot', 'Plot')}${act('ship', 'Ship')}${act('details', 'Track ' + i('panelR'))}</div>
  </section>
  <aside id="right">
    <div id="detail"></div>
    <div id="orders">
-     <div class="tabs">${act('sensors', i('radio') + 'Sensors', '', 'current')}${act('defence', i('shield') + 'Defence')}</div>
-     <div class="taskGrid" id="taskGrid"></div>
+     <div class="tabs">${act('sensors', 'Sensors', '', 'current')}${act('defence', 'Defence')}<span id="jobCount"></span></div>
+     <div id="taskGrid"></div>
      <div id="taskInfo"></div>
+     <div class="heading stores">Stores <small>Left / initial</small></div>
+     <div id="stocks"></div>
    </div>
  </aside>
  </main>
  <footer>
-   <div class="clock"><div class="eyebrow"><span id="status">PAUSED</span> <span id="rate">60×</span></div><strong id="timer">00:00:00</strong></div>
-   ${act('play', i('play', 21), 'Start watch', 'play')}
+   ${act('play', i('play', 16), 'Start watch', 'play')}
+   <div class="clock"><strong id="timer">00:00:00</strong><span id="status">PAUSED</span><span id="rate"></span></div>
    <div id="speeds" class="seg">${E.speeds.map((v) => act('speed-' + v, v + '×', 'Set speed to ' + v + '×', v === 60 ? 'on' : '')).join('')}</div>
    <div class="timeline">
-    <div><span id="watchName"></span><span id="remaining"></span></div>
-    <div class="line"><div id="played"></div>${[25, 50, 75].map((v) => '<b style="left:' + v + '%"></b>').join('')}</div>
+     <div id="watchName"></div><div class="line"><div id="played"></div>${[25, 50, 75].map((v) => '<b style="left:' + v + '%"></b>').join('')}</div><div id="remaining"></div>
    </div>
-   <div class="autos">${act('watch', i('cpu', 18) + '<span>Auto-watch</span><em class="switch"></em>', 'Toggle automated defence', 'auto')}${tool('menu', 'settings2', 'Watch controls')}</div>
+   <div class="autos">${act('watch', 'Auto-watch <b id="watchMode"></b>', 'Toggle automated defence', 'auto')}${tool('menu', 'settings2', 'Watch controls')}</div>
  </footer>
  <dialog id="modal"></dialog>`
 }
+
+const bearing = (n: number) => String(((Math.round(n) % 360) + 360) % 360).padStart(3, '0')
+const elevation = (n: number) => (Math.round(n) > 0 ? '+' : '') + Math.round(n)
+const left = (seconds: number) => (seconds >= 3600 ? Math.floor(seconds / 60) + 'm' : time(seconds).slice(3))
+export const groups = ['All', 'Unknown', 'Hostile', 'Decoy', 'Civil']
+const match = (t: Track, f: string) =>
+  f === 'All' || (f === 'Hostile' ? [0, 1].includes(t.assigned) : f === (className[t.assigned] ?? 'Unknown'))
+const short = ['WS', 'RA', 'DC', 'CV']
+
 export function table(s: Frame, sel: number, sort: string, dir: number, filter: string) {
-  const tracks = s.tracks.filter(
-    (t) =>
-      filter === 'All' ||
-      (filter === 'Hostile'
-        ? [0, 1].includes(t.assigned)
-        : filter === className[t.assigned] || (filter === 'Unknown' && t.assigned < 0)),
+  const tracks = s.tracks.filter((t) => match(t, filter))
+  const val = (t: Track) => {
+    switch (sort) {
+      case 'class':
+        return t.assigned
+      case 'range':
+        return t.range || Infinity
+      case 'bearing':
+        return t.bearing % 360
+      case 'elev':
+        return t.elevation
+      case 'clues':
+        return t.readings.length
+      case 'conf':
+        return confidence(t)
+      case 'due':
+        return t.due
+      default:
+        return t.id
+    }
+  }
+  tracks.sort((a, b) => (val(a) - val(b)) * dir || a.id - b.id)
+  txt('count', String(tracks.length))
+  txt(
+    'census',
+    (filter === 'All' ? '' : filter + ' · ') +
+      tracks.filter((t) => t.range).length +
+      ' ranged · ' +
+      tracks.filter((t) => !t.range).length +
+      ' brg',
   )
-  const val = (t: Track) => (sort === 'id' ? t.id : sort === 'range' ? t.range || Infinity : confidence(t))
-  tracks.sort((a, b) => (val(a) - val(b)) * dir)
-  txt('count', tracks.length.toString())
-  let signature = tracks
-    .map((t) => t.id + '.' + t.assigned + '.' + (t.manual ? 1 : 0) + '.' + (t.cover ? 1 : 0))
-    .join()
+  put(
+    'totals',
+    groups
+      .map((f, n) =>
+        act(
+          'view-' + f,
+          (n ? mark([5, 0, 2, 3][n - 1], 13) : '') +
+            f +
+            ' <b>' +
+            s.tracks.filter((t) => match(t, f)).length +
+            '</b>',
+          'Show ' + f.toLowerCase() + ' tracks',
+          f === filter ? 'active' : '',
+        ),
+      )
+      .join(''),
+  )
+  for (const b of document.querySelectorAll<HTMLElement>('.columns button')) {
+    const direction = b.dataset.a === 'sort-' + sort ? (dir > 0 ? '↑' : '↓') : ''
+    if (b.dataset.sort !== direction) b.dataset.sort = direction
+  }
   const list = el('list')
+  const signature = tracks.map((t) => t.id).join(',')
   if (list.dataset.order !== signature) {
     list.dataset.order = signature
     put(
@@ -142,15 +190,9 @@ export function table(s: Frame, sel: number, sort: string, dir: number, filter: 
         .map((t) =>
           act(
             'pick-' + t.id,
-            '<span>' +
-              mark(t.assigned, 18) +
-              name(t) +
-              (t.manual ? i('lock', 11) : t.cover ? i('shield', 11) : '') +
-              '</span><span id="r' +
-              t.id +
-              '"></span><span id="c' +
-              t.id +
-              '"></span>',
+            `<span id="n${t.id}"></span><span id="a${t.id}"></span>
+    <span>${bearing(t.bearing)}</span><span>${elevation(t.elevation)}</span><span id="r${t.id}"></span>
+    <span id="q${t.id}"></span><span class="weights" id="w${t.id}"></span><span id="c${t.id}"></span><span id="d${t.id}"></span>`,
             '',
             'row',
           ),
@@ -159,206 +201,215 @@ export function table(s: Frame, sel: number, sort: string, dir: number, filter: 
     )
   }
   for (const t of tracks) {
-    const row = el('r' + t.id).parentElement!
-    const col = colour(t.assigned)
-    row.style.setProperty('--track', col)
-    row.classList.toggle('selected', t.id === sel)
-    row.setAttribute('aria-pressed', String(t.id === sel))
-    txt('r' + t.id, t.range ? num(t.range) : 'BRG')
-    txt('c' + t.id, confidence(t) + '%')
+    const id = t.id
+    const row = el('r' + id).parentElement!
+    row.style.setProperty('--track', colour(t.assigned))
+    row.classList.toggle('selected', id === sel)
+    row.setAttribute('aria-pressed', String(id === sel))
+    put('n' + id, mark(t.assigned, 14) + name(t))
+    put(
+      'a' + id,
+      (t.group ? 'GR' : (short[t.assigned] ?? '—')) +
+        (t.manual ? i('lock', 10) : t.cover ? i('shield', 10) : ''),
+    )
+    el('a' + id).title =
+      (t.group ? 'Group' : (className[t.assigned] ?? 'Unknown')) +
+      (t.manual ? ' · Manual' : '') +
+      (t.cover ? ' · ' + pieces[t.cover as Piece].label : '')
+    txt('r' + id, t.range ? num(t.range) : 'BRG')
+    txt('q' + id, String(t.readings.length))
+    const w = el('w' + id)
+    const pct = probabilities(t).map((v) => Math.round(v))
+    if (w.dataset.score !== pct.join()) {
+      w.dataset.score = pct.join()
+      w.title = ids.map((key, n) => key + ' ' + pct[n] + '%').join(' · ')
+      put('w' + id, pct.map((v, n) => `<b style="height:${v}%;background:${colour(n)}"></b>`).join(''))
+    }
+    txt('c' + id, String(confidence(t)))
+    txt('d' + id, left(t.due - s.t))
+    el('d' + id).classList.toggle('urgent', t.due - s.t <= E.preparation)
   }
-  if (!tracks.length) put('list', '<p class="empty">No matching tracks.</p>')
 }
+
 export function status(s: Frame) {
   const d = power(s)
+  updateInstruments(s)
   put(
     'shipdata',
     [
       ['POSTURE', s.posture],
-      ['THERMAL LOAD', d.net.toFixed(1) + ' MW'],
+      ['NET HEAT', d.net.toFixed(1) + ' MW'],
       ['RADIATORS', postures[s.posture].wings * 100 + '%'],
       ['PROPELLANT', num((s.mass - dryMass(s)) / 1000) + ' t'],
     ]
       .map(([k, v]) => '<div>' + k + '<b>' + v + '</b></div>')
       .join(''),
   )
-  const heat = (s.heat / P.sink) * 100
-  txt('heat', Math.round(heat) + '%')
-  txt('hull', s.hull + '%')
-  el('heatBar').style.width = heat + '%'
-  el('hullBar').style.width = s.hull + '%'
-  el('heatBar').parentElement!.parentElement!.style.setProperty(
-    '--meter',
-    heat > 80 ? 'var(--red)' : 'var(--amber)',
-  )
-  const select = el('posture') as HTMLSelectElement
-  if (select.value !== s.posture) select.value = s.posture
+  const heat = (100 * s.heat) / P.sink
+  txt('sink', 'Sink ' + Math.round(heat) + '% · Peak ' + Math.round((s.highWater / P.sink) * 100) + '%')
+  el('sink').classList.toggle('urgent', heat >= 80)
   el('warning').hidden = !s.locked && heat < 80
   txt('warning', s.locked ? 'THERMAL LOCK  /  COOL OR VENT' : 'HIGH SINK LOAD  /  ' + Math.round(heat) + '%')
 }
-export function chart(t: Track) {
-  const reading = t.readings.at(-1),
-    glyph = reading?.glyph ?? leader(t)
-  const w = 300,
-    h = 70
-  const high = [0.16, 0.39, 0.63, 0.84][glyph]
-  let seed = t.id * 100 + t.readings.length
-  let path = 'M0 ' + h
-  for (let n = 0; n <= w; n++) {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    const noise = seed / 4294967296
-    const u = n / w
-    const peak = (p: number, amplitude: number, width: number) =>
-      Math.exp(-((u - p) ** 2) / width) * amplitude
-    const rise =
-      peak(high, 51, 0.00026) +
-      peak(high - 0.052, 20, 0.000091) +
-      peak(0.16, 15, 0.0003) +
-      peak(0.63, 22, 0.00036) +
-      peak(0.845, 9, 0.00025) +
-      peak(0.68, 6, 0.00003)
-    path += ' L' + n + ' ' + Math.max(1, Math.round(h - 4 - noise ** 2 * 11 - rise * (0.74 + noise * 0.5)))
-  }
-  return `<svg width="100%" height="100%" viewBox="0 0 300 70" preserveAspectRatio="none" aria-label="Spectrum. Tallest peak in ${glyphs[glyph]}">
- <defs><linearGradient id="sweep" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5ce9ff" stop-opacity=".64"/><stop offset="1" stop-color="#31d9ec" stop-opacity=".04"/></linearGradient></defs>
- <path d="${path}V70Z" fill="url(#sweep)"/><path d="${path}" stroke="#56dbe8" stroke-width="1.4" fill="none" vector-effect="non-scaling-stroke"/>
- </svg>`
-}
-export function detail(t: Track | undefined) {
+
+export function detail(s: Frame, t: Track | undefined) {
   const parent = el('detail')
   const id = t?.id ?? -1
+  const arrows = `<div class="arrows">${tool('prev', 'left', 'Previous track')}${tool('next', 'right', 'Next track')}${act('closePanels', i('x'), 'Close details', 'mobile')}</div>`
+  el('orders').hidden = !t
   if (!t) {
+    if (parent.dataset.id !== '-1')
+      parent.innerHTML = `<div class="heading">Track record ${arrows}</div><p class="empty">Sector clear. Awaiting the next watch.</p>`
     parent.dataset.id = '-1'
-    parent.innerHTML = '<p class="empty">Sector clear. Awaiting the next watch.</p>'
-    el('orders').hidden = true
     return
   }
-  el('orders').hidden = false
   if (parent.dataset.id !== String(id)) {
     parent.dataset.id = String(id)
     parent.innerHTML = `
-   <div class="heading">${i('cross', 17)}Track details <div class="arrows">${tool('prev', 'left', 'Previous track')}${tool('next', 'right', 'Next track')}${act('closePanels', i('x'), 'Close details', 'mobile')}</div></div>
-   <div class="summary">
-    <div class="identity"><div id="trackName"></div><span title="Time left on card" id="until"></span></div>
+    <div class="heading"><div id="trackName"></div>${arrows}</div>
     <div class="facts">
-     <div>Range<b id="range"></b></div>
-     <div>Bearing<b>${String(Math.round(t.bearing)).padStart(3, '0')}°</b></div>
-     <div>Elevation<b>${t.elevation > 0 ? '+' : ''}${Math.round(t.elevation)}°</b></div>
+      ${stack('Range', 'range')}${stack('Bearing', 'bearing')}${stack('Elevation', 'elev')}
+      ${stack('Opened', 'opened')}${stack('Due', 'due')}${stack('Time left', 'until')}
     </div>
-   </div>
-   <section class="spectrum">
-    <div class="sub">Signal spectrum ${act('readings', '<span id="glyph"></span>' + i('right', 13), 'Review evidence', 'link')}</div>
-    <div id="chart"></div><div class="bands">${glyphs.map((g) => '<span>' + g + '</span>').join('')}</div>
-   </section>
-   <section class="classify">
-     <div class="sub">Classification <span id="classNote"></span></div>
-     ${ids.map((key, n) => act('id-' + n, mark(n, 16) + key + '<span class="weight"><b></b></span><span class="prob"></span>', 'Assign ' + key, 'vote')).join('')}
-   </section>`
+    <div class="recordStatus"><span id="method"></span><span id="covered"></span></div>
+    <div class="heading">Classification <span id="classNote"></span></div>
+    <div class="vote captions"><span>Assign ID</span><span>Glyph</span><span>Clues</span><span>Weight</span><span>%</span></div>
+    ${ids.map((label, n) => act('id-' + n, `<span>${mark(n, 14)}${label}</span><span>${glyphs[n]}</span><span class="hits"></span><span class="weight"><b></b></span><span class="prob"></span>`, 'Assign ' + label + ' (' + (n + 1) + ')', 'vote')).join('')}
+    <div class="heading">Evidence <small id="age"></small>${act('readings', '<span id="glyph"></span>' + i('right', 13), 'Review evidence', 'link')}</div>
+    <div class="observation captions"><span>Watch time</span><span>Source</span><span>Grade</span><span>Glyph</span></div>
+    <div id="history"></div>`
   }
-  const col = colour(t.assigned)
-  const g = t.readings.at(-1)?.glyph ?? leader(t)
   put(
     'trackName',
-    mark(t.assigned, 25) +
-      '<b>' +
+    mark(t.assigned, 17) +
       name(t) +
-      '</b><span class="tag" style="--tag:' +
-      col +
-      '">' +
-      (t.group ? 'Cluster' : (className[t.assigned] ?? 'Unknown')) +
-      '</span>' +
-      (t.cover ? i('shield', 18) : ''),
+      `<span style="color:${colour(t.assigned)}">${t.group ? 'Cluster' : (className[t.assigned] ?? 'Unknown')}</span>`,
   )
   txt('range', km(t.range))
-  txt('glyph', glyphs[g] + ' · ' + t.readings.length)
-  const chartKey = t.id + '-' + t.readings.length
-  if (el('chart').dataset.key !== chartKey) {
-    el('chart').innerHTML = chart(t)
-    el('chart').dataset.key = chartKey
-    parent.querySelectorAll('.bands span').forEach((n, j) => n.classList.toggle('lit', g === j))
-  }
+  txt('bearing', bearing(t.bearing) + '°')
+  txt('elev', elevation(t.elevation) + '°')
+  txt('opened', time(t.born))
+  txt('due', time(t.due))
+  txt('until', time(t.due - s.t))
+  el('until').classList.toggle('urgent', t.due - s.t <= E.preparation)
+  txt(
+    'method',
+    t.manual ? 'Manual ID' : s.settings.autoId ? 'Auto ID ≥ ' + s.settings.threshold + '%' : 'Auto ID off',
+  )
+  txt('covered', 'Cover · ' + (pieces[t.cover as Piece]?.label ?? 'None'))
   put(
     'classNote',
     t.manual
       ? act('release', 'Release ' + i('x', 12), 'Release manual ID', 'link')
-      : t.grade >= 0 && t.grade === t.assigned
-        ? 'Seal verified'
-        : 'Click to assign',
+      : t.grade >= 0
+        ? 'Seal · ' + ids[t.grade]
+        : 'Select to assign',
   )
-  const percent = probabilities(t)
-  parent.querySelectorAll<HTMLElement>('.vote').forEach((node, n) => {
+  const scores = probabilities(t)
+  parent.querySelectorAll<HTMLElement>('button.vote').forEach((node, n) => {
     node.style.setProperty('--kind', colour(n))
-    node.classList.toggle('picked', t.assigned === n)
-    node.querySelector('b')!.style.width = percent[n] + '%'
-    node.querySelector('.prob')!.textContent = Math.round(percent[n]) + '%'
+    node.setAttribute('aria-pressed', String(t.assigned === n))
+    node.querySelector('b')!.style.width = scores[n] + '%'
+    node.querySelector('.prob')!.textContent = Math.round(scores[n]) + ''
+    node.querySelector('.hits')!.textContent = String(t.readings.filter((r) => r.glyph === n).length)
   })
+  const last = t.readings.at(-1)
+  txt('age', last ? 'Age ' + left(s.t - last.at) : '')
+  txt('glyph', last ? glyphs[last.glyph] + ' · ' + t.readings.length : 'No readings')
+  put(
+    'history',
+    t.readings
+      .slice()
+      .reverse()
+      .map(
+        (r) =>
+          `<div class="observation"><span>${time(r.at)}</span><span>${r.key === 'registry' ? 'Registry' : tasks[r.key].label}</span><span>${grades[r.key]}</span><span>${mark(r.glyph, 12)}${glyphs[r.glyph]}</span></div>`,
+      )
+      .join('') || '<div class="empty">No clues recorded</div>',
+  )
 }
+
 export function orders(s: Frame, t: Track | undefined, sensors: boolean) {
   if (!t) return
-  txt('until', time(t.due - s.t).slice(3))
-  el('until').classList.toggle('urgent', t.due - s.t <= E.preparation)
+  txt('jobCount', s.jobs.length + ' active')
   const station = (key: Task | Piece) => {
     const data = key in tasks ? tasks[key as Task] : pieces[key as Piece]
     const job = s.jobs.find((j) => j.key === key)
-    const text = job ? '' : 'count' in data && data.count ? s.stock[key as Piece] : ''
-    const hint =
-      'hint' in data
-        ? data.hint + ' ' + data.time + ' s · ' + data.heat + ' MW'
-        : data.label + ' · ' + (data.time ? data.time + ' s · ' + data.heat + ' MW' : 'expendable')
+    const seconds = data.time * (key === 'echo' && s.twists.includes('echo') ? 2 : 1)
+    const hint = 'hint' in data ? data.hint : data.label
+    const status = job
+      ? `T-${job.id} <small></small> ${i('x', 11)}`
+      : 'count' in data && data.count
+        ? s.stock[key as Piece] + ' left'
+        : 'Idle'
+    const busy = job ? 'busy' : ''
     return act(
       (job ? 'stop-' : sensors ? 'task-' : 'cover-') + key,
-      i(job ? 'x' : data.symbol) + data.label + '<small>' + text + '</small>',
+      `<span>${data.label}</span><span>${seconds || '—'}</span><span>${data.heat || '—'}</span><span>${data.exposure ? '+' + data.exposure : '—'}</span><span>${status}</span>`,
       job ? 'Cancel ' + data.label + ' on T-' + job.id : hint,
-      job ? 'busy' : '',
+      'station ' + busy,
     )
   }
-  const generic = (Object.keys(sensors ? tasks : pieces) as (Task | Piece)[]).map(station).join('')
-  el('taskGrid').classList.toggle('def', !sensors)
-  put('taskGrid', generic + (sensors ? act('readings', i('history') + 'Evidence', '', 'evidence') : ''))
+  const header =
+    '<div class="station captions"><span>Station</span><span>Sec</span><span>MW</span><span title="Added exposure">Exp</span><span>State</span></div>'
+  put('taskGrid', header + (Object.keys(sensors ? tasks : pieces) as (Task | Piece)[]).map(station).join(''))
   for (const job of s.jobs) {
     const counter = el('taskGrid').querySelector('[data-a=stop-' + job.key + '] small')
     if (counter) counter.textContent = job.due - s.t + 's'
   }
-  const job = s.jobs.find((j) => j.id === t.id)
   put(
     'taskInfo',
-    job
-      ? i('activity') + ' T-' + job.id + ' · ' + (job.crew ? 'Crew' : 'Officer') + ' task in progress'
-      : sensors
-        ? act(
-            'manager',
-            i('scan', 15) + 'Sensor manager <em class="switch"></em>',
-            'Toggle crew tasking',
-            s.settings.manager ? 'enabled' : '',
-          )
-        : act(
-            'doctrine',
-            'Screen order · ' + s.settings.doctrine + ' ' + i('settings2'),
-            'Switch between single and paired orders',
-          ),
+    sensors
+      ? act(
+          'manager',
+          'Sensor manager <b>' + (s.settings.manager ? 'On' : 'Off') + '</b>',
+          'Toggle crew tasking',
+          s.settings.manager ? 'enabled' : '',
+        )
+      : act(
+          'doctrine',
+          'Screen order <b>' + s.settings.doctrine + '</b>',
+          'Switch between single and paired orders',
+        ),
+  )
+  el('orders').classList.toggle('showDefence', !sensors)
+  put(
+    'stocks',
+    (Object.keys(pieces) as Piece[])
+      .filter((k) => pieces[k].count)
+      .map((k) => `<div>${pieces[k].label} <b>${s.stock[k]}<small> / ${pieces[k].count}</small></b></div>`)
+      .join(''),
   )
 }
 export function bar(s: Frame, playing: boolean, speed: number) {
   txt('timer', time(s.t))
   txt('status', playing ? 'RUNNING' : 'PAUSED')
   txt('rate', speed + '×')
-  txt('watchName', '0' + (s.wave + 1) + '  /  ' + E.watch[s.wave])
+  txt('watchName', '0' + (s.wave + 1) + ' / ' + E.watch[s.wave])
   txt('remaining', time(E.duration - s.t) + ' left')
   el('played').style.width = (s.t / E.duration) * 100 + '%'
   const btn = document.querySelector<HTMLButtonElement>('.play')!
   if (btn.dataset.play !== String(playing)) {
     btn.dataset.play = String(playing)
-    btn.innerHTML = i(playing ? 'pause' : 'play', 21)
+    btn.innerHTML = i(playing ? 'pause' : 'play', 16)
     btn.title = playing ? 'Pause watch (Space)' : 'Start watch (Space)'
     btn.setAttribute('aria-label', btn.title)
     el('status').classList.toggle('running', playing)
   }
-  for (const node of el('speeds').querySelectorAll<HTMLButtonElement>('button'))
-    node.classList.toggle('on', node.dataset.a === 'speed-' + speed)
+  document
+    .querySelectorAll<HTMLButtonElement>('#speeds button')
+    .forEach((node) => node.classList.toggle('on', node.dataset.a === 'speed-' + speed))
   document.querySelector('.auto')!.classList.toggle('enabled', s.settings.watch)
-  const latest = s.feed[0]
+  txt('watchMode', s.settings.watch ? 'On' : 'Off')
+  txt('logStats', s.feed.length + ' entries')
   put(
     'latest',
-    '<small>' + time(latest.time) + '</small><b>' + latest.channel + '</b><span>' + latest.text + '</span>',
+    s.feed
+      .slice(0, 8)
+      .map(
+        (entry) =>
+          `<div><small>${time(entry.time)}</small><b>${entry.channel}</b><span>${entry.text}</span></div>`,
+      )
+      .join(''),
   )
 }

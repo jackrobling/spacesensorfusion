@@ -174,9 +174,7 @@ export function icon(key: string, size = 16) {
     '</svg>'
   )
 }
-export const badge =
-  '<svg viewBox="0 0 46 46" class="crest" aria-hidden="true" fill="none"><g stroke="currentColor" stroke-width="1.8"><circle cx="23" cy="23" r="17" stroke-dasharray="23 4"/><ellipse rx="23" ry="7" cx="23" cy="23" transform="rotate(-38 23 23)" stroke-width="1.3"/></g><path d="M23 1 29 32 23 27 17 32Z" fill="currentColor"/><path d="M23 31 25 35 23 45 21 35Z" fill="currentColor"/><circle cx="36" cy="9" r="2.6" fill="white"/></svg>'
-export const colours = ['#ff6767', '#ff6767', '#ffa44c', '#59e4ae', '#55afff', '#ffda64']
+export const colours = ['#ff8985', '#ff8985', '#efa361', '#76d7ac', '#85bcff', '#e9d583']
 export const className = ['Warship', 'Raider', 'Decoy', 'Civil', 'Friendly', 'Unknown']
 export const role = (index: number) => (index < 0 ? 5 : index)
 export const colour = (index: number) => colours[role(index)]
@@ -211,18 +209,12 @@ export function atlas() {
     c.save()
     c.translate(i * 96 + 24, 24)
     c.scale(2, 2)
-    c.shadowBlur = 13
-    c.shadowColor = colours[i]
     c.fillStyle = '#06121e'
     const p = new Path2D(paths[i])
     c.fill(p)
     c.lineWidth = 2
     c.lineJoin = c.lineCap = 'round'
     c.strokeStyle = colours[i]
-    c.stroke(p)
-    c.shadowBlur = 0
-    c.fillStyle = colours[i] + '26'
-    c.fill(p)
     c.stroke(p)
     c.restore()
   }

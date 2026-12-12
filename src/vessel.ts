@@ -173,21 +173,16 @@ export class Vessel {
     }
   }
   render(
-    big: boolean,
     yaw: number,
     pitch: number,
     scale: number,
-    x: number,
-    y: number,
     w: number,
     h: number,
     s: Frame,
     time: number,
     reduced: boolean,
   ) {
-    const size = big
-      ? Math.min(w, h) * 0.99 * Math.max(1, scale)
-      : clampSize(Math.min(w, h) * 0.22 * scale ** 0.35)
+    const size = Math.min(w, h) * 0.99 * Math.max(1, scale)
     const res = Math.floor(size * Math.min(devicePixelRatio || 1, 2))
     const target = postures[s.posture].wings
     const delta = Math.min(0.05, (time - this.lastTime) * 0.001)
@@ -198,12 +193,11 @@ export class Vessel {
         Math.sign(target - this.deployed) * Math.min(Math.abs(target - this.deployed), delta * 1.35)
     const vent = s.t - s.ventedAt < E.coolingDuration
     const signature = [
-      big,
       yaw,
       pitch,
       scale,
-      x,
-      y,
+      w,
+      h,
       res,
       s.posture,
       Math.round(this.deployed * 100),
@@ -213,7 +207,7 @@ export class Vessel {
     if (signature === this.last) return
     this.last = signature
     this.canvas.style.cssText =
-      'width:' + size + 'px;height:' + size + 'px;left:' + (x - size / 2) + 'px;top:' + (y - size / 2) + 'px'
+      'width:' + size + 'px;height:' + size + 'px;left:' + (w - size) / 2 + 'px;top:' + (h - size) / 2 + 'px'
     if (this.canvas.width !== res) {
       if (this.renderer) this.renderer.setSize(res, res, false)
       else this.canvas.width = this.canvas.height = res
@@ -224,9 +218,9 @@ export class Vessel {
       28 * Math.cos((pitch * Math.PI) / 180),
     )
     this.camera.lookAt(0, 0, 0)
-    this.camera.zoom = big ? Math.min(scale, 1) * 1.08 : 1
+    this.camera.zoom = Math.min(scale, 1) * 1.08
     this.camera.updateProjectionMatrix()
-    this.hull.rotation.y = (big ? 0.68 : 0.78) + (yaw * Math.PI) / 180
+    this.hull.rotation.y = 0.68 + (yaw * Math.PI) / 180
     this.heat.color.setHSL(0.54 * (1 - s.heat / P.sink), 1, 0.58)
     for (const [i, fin] of this.fins.entries()) fin.scale.z = this.deployed * (1 + (i % 2) * 0.03)
     this.plume.visible = s.posture !== 'EMCON'
@@ -280,7 +274,4 @@ export class Vessel {
       ctx.fill()
     }
   }
-}
-function clampSize(n: number) {
-  return Math.max(85, Math.min(220, n))
 }

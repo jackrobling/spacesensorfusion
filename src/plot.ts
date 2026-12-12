@@ -1,7 +1,7 @@
 import { Vector3, OrthographicCamera } from 'three'
-import { atlas, colour, km, role } from './art.ts'
+import { atlas, colour, num, role } from './art.ts'
 import { sky } from './sky.ts'
-import { clamp, name, type Frame, type Track } from './sim/core.ts'
+import { clamp, confidence, name, type Frame, type Track } from './sim/core.ts'
 import { exercises as E } from './sim/data.ts'
 import { lag } from './sim/physics.ts'
 import { Vessel } from './vessel.ts'
@@ -17,11 +17,11 @@ const orientation = (bearing: number, elevation: number, r: number) => {
   return new Vector3(Math.sin(a) * Math.cos(b) * r, Math.sin(b) * r, -Math.cos(a) * Math.cos(b) * r)
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const n3 = (v: number) => String(Math.round(v)).padStart(3, '0')
+const n3 = (v: number) => String(((Math.round(v) % 360) + 360) % 360).padStart(3, '0')
 export const layers = {
   grid: 'Range rings',
   names: 'Track labels',
-  tails: 'Trails',
+  tails: 'Range history',
   stems: 'Altitude lines',
   errors: 'Uncertainty',
   cones: 'Picket sectors',
@@ -35,7 +35,7 @@ export class Plot {
   base = document.createElement('canvas')
   display = document.createElement('canvas')
   ctx = this.display.getContext('2d')!
-  vessel: Vessel
+  private vessel?: Vessel
   symbols = atlas()
   camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 100)
   w = 0
@@ -59,11 +59,12 @@ export class Plot {
     names: true,
     tails: true,
     stems: true,
-    errors: true,
+    errors: false,
     cones: false,
-    sun: true,
+    sun: false,
     shells: false,
   }
+  private ticks: { p: XY; text: string; color: string }[] = []
   private marks: { id: number; x: number; y: number }[] = []
   private state?: Frame
   private needsBase = true
@@ -75,13 +76,12 @@ export class Plot {
   private shipPitch = 24
   private shipZoom = 1
   private playing = false
-  private lastBurn = 0
 
   constructor(host: HTMLElement) {
     this.host = host
-    this.vessel = new Vessel()
     this.field.className = 'stars'
-    host.prepend(this.field, this.base, this.vessel.canvas, this.display)
+    this.field.width = 0
+    host.prepend(this.field, this.base, this.display)
     this.display.setAttribute(
       'aria-label',
       'Tactical volume. Drag to orbit, shift and drag to pan, scroll to zoom.',
@@ -100,7 +100,6 @@ export class Plot {
     this.w = w
     this.h = h
     this.dpr = Math.min(window.devicePixelRatio || 1, 2)
-    sky(this.field, w, h)
     for (const layer of [this.display, this.base]) {
       layer.width = w * this.dpr
       layer.height = h * this.dpr
@@ -108,10 +107,17 @@ export class Plot {
     }
     this.change()
   }
+  readout() {
+    const mag = (this.ship ? this.shipZoom : this.zoom).toFixed(2) + '×'
+    if (this.w < 405) return mag
+    if (this.ship) return 'C72   /   ' + mag
+    if (this.flat) return 'SLANT RANGE  /  ' + mag
+    return 'AZ ' + n3((360 - (this.yaw % 360)) % 360) + '°  EL ' + Math.round(this.pitch) + '°  ' + mag
+  }
   change() {
-    this.r = Math.min(this.w * 0.425, this.h * (this.flat ? 0.39 : 0.545)) * this.zoom
+    this.r = Math.min(this.w * 0.425, this.h * (this.flat ? 0.427 : 0.524)) * this.zoom
     this.cx = this.w * 0.5 + this.pan.x
-    this.cy = this.h * 0.503 + this.pan.y
+    this.cy = this.h * (this.flat ? 0.491 : 0.538) + this.pan.y
     this.camera.position.copy(orientation(180 - this.yaw, this.flat ? 89.99 : this.pitch, 6))
     this.camera.lookAt(0, 0, 0)
     this.camera.updateMatrixWorld()
@@ -123,7 +129,7 @@ export class Plot {
     return { x: this.cx + this.r * v.x, y: this.cy - this.r * v.y }
   }
   point(b: number, e: number, r: number) {
-    return this.project(orientation(b, e, r))
+    return this.project(orientation(b, this.flat ? 0 : e, r))
   }
   bind() {
     const canvas = this.display
@@ -137,7 +143,16 @@ export class Plot {
       const rect = canvas.getBoundingClientRect()
       const x = e.clientX - rect.left,
         y = e.clientY - rect.top
-      return this.marks.find((t) => Math.hypot(x - t.x, y - t.y) < (e.pointerType === 'touch' ? 26 : 18))
+      let nearest,
+        radius = e.pointerType === 'touch' ? 26 : 18
+      for (const t of this.marks) {
+        const d = Math.hypot(t.x - x, t.y - y)
+        if (d < radius) {
+          nearest = t
+          radius = d
+        }
+      }
+      return nearest
     }
     canvas.onpointerdown = (e) => {
       canvas.setPointerCapture(e.pointerId)
@@ -222,8 +237,7 @@ export class Plot {
   }
   show(s: Frame, sel: number, playing: boolean) {
     if (this.state?.posture !== s.posture || this.state?.ventedAt !== s.ventedAt) {
-      this.lastBurn = performance.now()
-      this.animationEnd = this.lastBurn + 1000
+      this.animationEnd = performance.now() + 1000
     }
     if (s !== this.state) {
       this.before.clear()
@@ -239,34 +253,41 @@ export class Plot {
     requestAnimationFrame(this.draw)
     const s = this.state
     if (!s || !this.w || document.hidden) return
-    const animate = !reduced.matches && this.animationEnd > ms
+    const animate = this.ship && !reduced.matches && this.animationEnd > ms
     if (!this.dirty && !animate && (!this.playing || reduced.matches || ms > this.updateAt + 85)) return
     const mix = this.playing && !reduced.matches ? clamp((ms - this.updateAt) / 60) : 1
     const c = this.ctx
     c.clearRect(0, 0, this.w, this.h)
     if (this.needsBase) this.grid()
-    this.vessel.render(
-      this.ship,
-      this.ship ? this.shipYaw : this.yaw,
-      this.ship ? this.shipPitch : this.flat ? 89 : this.pitch,
-      this.ship ? this.shipZoom : this.zoom,
-      this.ship ? this.w / 2 : this.cx,
-      this.ship ? this.h / 2 : this.cy,
-      this.w,
-      this.h,
-      s,
-      ms,
-      reduced.matches,
-    )
-    if (!this.ship) this.contacts(c, s, mix)
+    if (this.ship) {
+      if (!this.vessel) {
+        this.vessel = new Vessel()
+        this.vessel.canvas.className = 'model'
+        this.host.insertBefore(this.vessel.canvas, this.display)
+      }
+      this.vessel.render(
+        this.shipYaw,
+        this.shipPitch,
+        this.shipZoom,
+        this.w,
+        this.h,
+        s,
+        ms,
+        reduced.matches || !animate,
+      )
+    } else {
+      this.contacts(c, s, mix)
+    }
     this.dirty = this.needsBase = false
   }
   grid() {
     const c = this.base.getContext('2d')!,
       { w, h, r, cx: x, cy: y } = this
+    this.ticks = []
     c.clearRect(0, 0, w, h)
     c.save()
     if (this.ship) {
+      if (this.field.width !== w || this.field.height !== h) sky(this.field, w, h)
       c.strokeStyle = '#689dc419'
       for (let i = 0; i <= w; i += 28) line(c, { x: i, y: 0 }, { x: i, y: h })
       for (let j = 0; j <= h; j += 28) line(c, { x: 0, y: j }, { x: w, y: j })
@@ -294,46 +315,25 @@ export class Plot {
     const tilt = this.flat ? 1 : Math.sin(this.pitch * D)
     const sy = Math.abs(tilt)
     if (this.settings.grid) {
-      const wash = c.createRadialGradient(x, y, 0, x, y, r)
-      wash.addColorStop(0, '#218ace1e')
-      wash.addColorStop(0.8, '#0c678918')
-      wash.addColorStop(1, '#16899d08')
-      c.fillStyle = wash
-      c.beginPath()
-      c.ellipse(x, y, r, r * sy, 0, 0, TAU)
-      c.fill()
-      c.strokeStyle = '#38698735'
-      for (let i = -12; i <= 12; i++) {
-        const offset = i / 13,
-          n = Math.sqrt(1 - offset ** 2)
-        const a = new Vector3(offset, 0, n),
-          b = new Vector3(offset, 0, -n)
-        line(c, this.project(a), this.project(b))
-        line(c, this.project(new Vector3(n, 0, offset)), this.project(new Vector3(-n, 0, offset)))
-      }
+      // Each ring represents a labelled slant range on the reference plane.
+      c.textBaseline = 'middle'
+      c.textAlign = 'center'
       c.lineWidth = 1
       for (let i = 0; i < 360; i += 15) {
-        c.strokeStyle = i % 90 ? '#5294b64d' : '#71bdd581'
-        c.setLineDash(i % 90 ? [2, 6] : [5, 5])
-        line(c, { x, y }, this.point(i, 0, i % 90 ? 1 : 1.16))
+        c.strokeStyle = i % 90 ? '#304753' : '#52707e'
+        c.setLineDash(i % 90 ? [2, 5] : [6, 4])
+        line(c, { x, y }, this.point(i, 0, i % 90 ? 1 : 1.15))
       }
       c.setLineDash([])
-      for (const level of [490, 2000, 7600, 20000, 50000, 90000]) {
+      for (const level of [2000, 5000, 10000, 20000, 40000, 60000, 90000]) {
         const k = radial(level)
-        c.strokeStyle = level === 90000 ? '#6bb7d480' : '#58aac276'
+        c.strokeStyle = level === 90000 ? '#638591' : '#344d59'
         c.beginPath()
         c.ellipse(x, y, r * k, r * k * sy, 0, 0, TAU)
         c.stroke()
-        if (level > 4000) {
-          c.strokeStyle = '#54c7ec22'
-          c.lineWidth = 4
-          c.stroke()
-          c.lineWidth = 1
-        }
-        if (level >= 7600 && level < 90000 && r > 200 && sy > 0.18) {
-          const dx = level === 7600 ? 20 : 0
+        if ([5000, 10000, 20000, 40000, 60000].includes(level) && r > 148 && sy > 0.21) {
           const p = this.point(160 - this.yaw, 0, k)
-          label(c, level / 1000 + 'k km', p.x + dx, p.y + 5, '#81adc4', 10)
+          this.ticks.push({ p, text: level / 1000 + 'k', color: '#91aeba' })
         }
         if (this.settings.shells && level !== 20000 && level !== 90000) {
           c.strokeStyle = '#77d8ff55'
@@ -350,12 +350,12 @@ export class Plot {
       c.textAlign = 'center'
       c.textBaseline = 'middle'
       for (let i = 0; i < 360; i++) {
-        c.strokeStyle = i % 5 ? '#46799695' : '#95cce2bb'
+        c.strokeStyle = i % 5 ? '#344d59' : '#75949f'
         const h = i % 10 === 0 ? 0.033 : i % 5 === 0 ? 0.024 : 0.012
         line(c, this.point(i, 0, 1.009), this.point(i, 0, 1.009 + h))
-        if (i % 30 === 0 && r > 130 && sy > 0.2 && (i % 90 === 0 || r > 385)) {
+        if (i % 30 === 0 && r > 130 && sy > 0.2 && (i % 90 === 0 || r > 165)) {
           const p = this.point(i, 0, 1.09)
-          label(c, n3(i) + '°', p.x, p.y, i % 90 ? '#7d9fb6' : '#9fd6e6', 10)
+          this.ticks.push({ p, text: n3(i) + '°', color: i % 90 ? '#91aab6' : '#bfd0d7' })
         }
       }
     }
@@ -380,7 +380,7 @@ export class Plot {
   }
   contacts(c: CanvasRenderingContext2D, s: Frame, mix: number) {
     const { cx: x, cy: y, r } = this
-    const occupied: Rect[] = [[x - 67, y - 39, x + 67, y + 57]]
+    const occupied: Rect[] = [[x - 22, y - 13, x + 22, y + 29]]
     this.marks = []
     if (s.t - s.pulse < 110) {
       const t = (s.t - s.pulse) / 110
@@ -395,16 +395,34 @@ export class Plot {
       c.stroke()
     }
     c.textBaseline = 'middle'
+    c.strokeStyle = '#bfdfef'
+    c.lineWidth = 1.4
+    circle(c, { x, y }, 6)
+    line(c, { x: x - 11, y }, { x: x + 11, y })
+    line(c, { x, y: y - 11 }, { x, y: y + 11 })
+    c.lineWidth = 1
     if (this.settings.names) {
       c.textAlign = 'center'
-      label(c, 'HMS PARCAE', x, y + 46, '#94d7ff', 11)
+      label(c, 'C72', x, y + 20, '#cfdfec', 11)
     }
-    for (const [i, b] of [144, 216].entries()) {
+    if (this.settings.grid) {
+      occupied.push([0, 0, 90, 46], [this.w - 90, 0, this.w, 46])
+      c.textAlign = 'left'
+      label(c, 'RANGE / km', 12, 17, '#b8ced8', 11)
+      label(c, 'LOG · 90k', 12, 33, '#8fa9b5', 10)
+      c.textAlign = 'right'
+      label(c, 'ID   MAX%', this.w - 12, 17, '#b8ced8', 11)
+      label(c, 'km    EL°', this.w - 12, 33, '#8fa9b5', 10)
+    }
+    for (const [index, b] of [144, 216].entries()) {
       const p = this.point(b, 0, radial(E.sector))
-      this.symbol(c, 4, p, 19)
+      this.symbol(c, 4, p, 15)
       if (this.settings.names) {
-        c.textAlign = 'center'
-        label(c, i ? 'F82 HEBE' : 'F81 IRIS', p.x, p.y + 23, colour(4), 11)
+        c.textAlign = index ? 'left' : 'right'
+        const px = p.x + (index ? 13 : -13)
+        label(c, index ? 'F82 HEBE' : 'F81 IRIS', px, p.y - 6, colour(4), 11)
+        label(c, num(E.sector), px, p.y + 8, '#9eb3bd', 10)
+        occupied.push([p.x - (index ? 10 : 76), p.y - 14, p.x + (index ? 76 : 10), p.y + 15])
       }
     }
     const ranks = (t: Track) => (t.id === this.selected ? 0 : t.id === this.hover ? 1 : 2)
@@ -417,6 +435,14 @@ export class Plot {
       })
       .filter(({ p }) => p.x >= -22 && p.x < this.w + 22 && p.y >= -22 && p.y < this.h + 22)
     const dense = visible.length > 45
+    const intersects = ([a, b, r, d]: Rect) =>
+      occupied.some(([l, y, h, z]) => r > l && a < h && b < z && d > y)
+    const inBounds = ([l, t, r, b]: Rect) => l >= 3 && r <= this.w - 3 && t > 1 && b < this.h - 1
+    // Symbols and track labels take precedence over the graticule.
+    for (const { p, t } of visible) {
+      const gap = ranks(t) < 2 ? 16 : 10
+      occupied.push([p.x - gap, p.y - gap, p.x + gap, p.y + gap])
+    }
     for (const { t, p, k } of visible) {
       this.marks.push({ id: t.id, ...p })
       const a = colour(t.assigned),
@@ -440,19 +466,12 @@ export class Plot {
         c.setLineDash([7, 5])
         line(c, { x, y }, this.point(t.bearing, t.elevation, 1.52))
         c.setLineDash([])
-      } else if (this.settings.tails) {
-        const q = this.point(t.bearing, t.elevation, k + 0.22)
-        const g = c.createLinearGradient(q.x, q.y, p.x, p.y)
-        g.addColorStop(0, a + '01')
-        g.addColorStop(1, a + 'b8')
-        c.strokeStyle = g
-        c.lineWidth = 1.6
-        line(c, p, q)
-        c.lineWidth = 1
-        for (let j = 1; j < 5; j++) {
-          c.fillStyle = a + '77'
-          circle(c, this.point(t.bearing, t.elevation, k + 0.05 * j), 1.1, true)
-        }
+      } else if (this.settings.tails && t.range < t.initial) {
+        const start = this.point(t.bearing, t.elevation, radial(t.initial))
+        c.strokeStyle = a + '65'
+        line(c, p, start)
+        c.fillStyle = a + '98'
+        circle(c, start, 1.5, true)
       }
       if (this.settings.errors && t.grade < 0) {
         c.beginPath()
@@ -473,59 +492,80 @@ export class Plot {
       }
     }
     for (const { t, p } of visible) {
-      const selected = this.selected === t.id,
-        a = colour(t.assigned)
-      const size = selected ? 26 : this.hover === t.id ? 24 : dense ? 13 : 20
-      if (
-        occupied.some(([x1, y1, x2, y2]) => p.x > x1 && p.x < x2 && p.y > y1 && p.y < y2) &&
-        dense &&
-        !selected &&
-        t.id !== this.hover
-      )
-        continue
-      if (selected || t.id === this.hover) {
-        glow(c, p, 42, selected ? '248,183,75' : '112,179,221', 0.12)
-        c.strokeStyle = a
-        c.lineWidth = 1.8
+      const extra = ranks(t) < 2
+      const size = extra ? 19 : dense ? 10 : 16
+      if (extra) {
+        c.strokeStyle = '#c0e3f0'
+        c.lineWidth = 1.4
         for (const dx of [-1, 1])
           for (const dy of [-1, 1]) {
             c.beginPath()
-            c.moveTo(p.x + dx * 12, p.y + dy * 20)
-            c.lineTo(p.x + dx * 20, p.y + dy * 20)
-            c.lineTo(p.x + dx * 20, p.y + dy * 12)
+            c.moveTo(p.x + dx * 8, p.y + dy * 14)
+            c.lineTo(p.x + dx * 14, p.y + dy * 14)
+            c.lineTo(p.x + dx * 14, p.y + dy * 8)
             c.stroke()
           }
         c.lineWidth = 1
       }
       this.symbol(c, t.assigned, p, size)
       if (t.cover) {
-        c.strokeStyle = '#63e1c2'
-        circle(c, p, size * 0.75)
+        c.strokeStyle = '#7ac6ba'
+        circle(c, p, size * 0.76)
       }
-      if ((!dense && this.settings.names) || ranks(t) < 2) {
-        const extra = selected || t.id === this.hover
-        const xoff = extra ? 29 : 17,
-          width = extra ? 84 : 47
-        const left = p.x + width + xoff > this.w - 12
-        const px = p.x + (left ? -1 : 1) * xoff
-        const x1 = left ? px - width : px,
-          x2 = x1 + width
-        const py = p.y - (extra ? 7 : 0)
-        if (!extra && occupied.some(([l, b, rr, h]) => x2 > l && x1 < rr && py + 9 > b && py - 9 < h))
-          continue
-        c.textAlign = left ? 'right' : 'left'
-        label(c, name(t) + (t.group ? ' +' : ''), px, py, a, extra ? 13 : 11)
-        if (extra) label(c, km(t.range), px, py + 16, '#dde5f0', 11)
-        occupied.push([x1 - 3, py - 9, x2 + 3, py + (extra ? 25 : 9)])
+      if (!extra && (dense || !this.settings.names)) continue
+      const compact = this.w < 450 && !extra
+      const first = name(t) + (t.group ? ' +' : '') + (compact ? '' : ' ' + confidence(t) + '%')
+      const second = t.range
+        ? num(t.range) + '  ' + (t.elevation > 0 ? '+' : '') + Math.round(t.elevation) + '°'
+        : 'BRG ' + n3(t.bearing) + '°'
+      const sizeText = extra ? 13 : this.w > 590 ? 12 : 11
+      const width = Math.max(first.length * sizeText, compact ? 0 : second.length * 11) * 0.61
+      const off = extra ? 20 : 13
+      let best: Rect | undefined
+      for (const dy of [0, -21, 21, -36, 36]) {
+        for (const sign of p.x < x ? [-1, 1] : [1, -1]) {
+          const xpos = p.x + (sign === 1 ? off : -width - off)
+          const ypos = p.y + dy
+          const hh = compact ? 8 : 15
+          const rect: Rect = [xpos, ypos - hh, xpos + width, ypos + hh]
+          if (!inBounds(rect) || intersects(rect)) continue
+          best = rect
+          break
+        }
+        if (best) break
       }
+      if (!best && !extra) continue
+      if (!best) {
+        const x1 = clamp(p.x < this.cx ? p.x + off : p.x - width - off, 4, this.w - width - 4)
+        const y1 = clamp(p.y - 15, 2, this.h - 33)
+        best = [x1, y1, x1 + width, y1 + 30]
+      }
+      const [l, top, right, bottom] = best
+      const yy = (top + bottom) / 2
+      if (Math.abs(yy - p.y) > 15) {
+        c.strokeStyle = colour(t.assigned) + 'aa'
+        line(c, p, { x: p.x > right ? right : l, y: yy })
+      }
+      c.textAlign = 'left'
+      label(c, first, l, compact ? yy : yy - 7, colour(t.assigned), sizeText)
+      if (!compact) label(c, second, l, yy + 7, extra ? '#e0e9f0' : '#a6bdc8', 11)
+      occupied.push([l - 4, top - 1, right + 4, bottom + 1])
     }
-    if (this.w >= 540 && this.h > 400) this.axes(c)
+    c.textAlign = 'center'
+    for (const { p, text, color } of this.ticks) {
+      const d = text.length * 3.1 + 2
+      const box: Rect = [p.x - d, p.y - 6, p.x + d, p.y + 6]
+      if (!inBounds(box) || intersects(box)) continue
+      occupied.push(box)
+      label(c, text, p.x, p.y, color, 10)
+    }
+    if (!this.flat && this.w >= 510 && this.h > 360) this.axes(c)
   }
   symbol(c: CanvasRenderingContext2D, n: number, p: XY, size: number) {
     c.drawImage(this.symbols, role(n) * 96, 0, 96, 96, p.x - size, p.y - size, size * 2, size * 2)
   }
   axes(c: CanvasRenderingContext2D) {
-    const origin = { x: 48, y: this.h - 61 }
+    const origin = { x: 39, y: this.h - 40 }
     for (const [vec, axis, color] of [
       [new Vector3(1, 0, 0), 'X', '#e18b8b'],
       [new Vector3(0, 1, 0), 'Y', '#65d3af'],
@@ -554,7 +594,7 @@ function circle(c: CanvasRenderingContext2D, p: XY, r: number, fill = false) {
 function label(c: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, size: number) {
   c.font = '500 ' + size + 'px "Plex",monospace'
   c.lineJoin = 'round'
-  c.strokeStyle = '#040c16df'
+  c.strokeStyle = '#090f13ef'
   c.lineWidth = 3
   c.strokeText(text, x, y)
   c.lineWidth = 1

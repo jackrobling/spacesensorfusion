@@ -1,10 +1,11 @@
+import { Profile } from './profile.ts'
 import './style.css'
 import './controls.css'
 import { connect } from './engine.ts'
 import { debug } from './debug.ts'
 import { Plot, layers } from './plot.ts'
 import { icon } from './art.ts'
-import { el, layout, act, choices, bar, detail, orders, table, status, put, txt } from './ui.ts'
+import { el, layout, act, choices, groups, bar, detail, orders, table, status, put, txt } from './ui.ts'
 import { type Frame } from './sim/core.ts'
 import { exercises as E, type Task, type Piece, type Posture } from './sim/data.ts'
 import type { Command, Packet } from './sim/worker.ts'
@@ -57,9 +58,10 @@ function game() {
     if (!current()) sel = s.tracks[0]?.id || 0
     const t = current()
     plot.show(s, sel, playing)
+    profile.show(s, sel)
     table(s, sel, sort, dir, filter)
     status(s)
-    detail(t)
+    detail(s, t)
     orders(s, t, sensors)
     bar(s, playing, speed)
   }
@@ -73,7 +75,6 @@ function game() {
     render()
     if (s.end && page !== 'debrief') open('debrief')
   }
-  const send = connect(receive)
   const pick = (id: number, scroll = false) => {
     sel = id
     render()
@@ -143,6 +144,13 @@ function game() {
     if (window.innerWidth <= 960) drawers('details')
   }
   plot.pick = select
+  const profile = new Profile(el('elevation') as HTMLCanvasElement, select)
+  new ResizeObserver(() => {
+    if (s) profile.show(s, sel)
+  }).observe(el('elevation'))
+  plot.onView = () => txt('viewReadout', plot.readout())
+  plot.change()
+  const send = connect(receive)
   const doTask = (op: Command) => {
     send(op)
     if (!playing) toast('Order received. Play to advance time.')
@@ -158,6 +166,9 @@ function game() {
     const t = current()
     if (a !== 'sound') tune()
     switch (key) {
+      case 'posture':
+        send({ type: 'posture', value: v as Posture })
+        break
       case 'pick':
         select(+v)
         break
@@ -200,7 +211,7 @@ function game() {
         break
       case 'filter':
         el('layersMenu').hidden = true
-        put('filterMenu', choices('view', ['All', 'Unknown', 'Hostile', 'Decoy', 'Civil'], filter))
+        put('filterMenu', choices('view', groups, filter))
         el('filterMenu').hidden = !el('filterMenu').hidden
         break
       case 'view':
@@ -211,9 +222,6 @@ function game() {
         dir = sort === v ? -dir : 1
         sort = v
         render()
-        document
-          .querySelectorAll('.columns button')
-          .forEach((b) => b.classList.toggle('lit', b.getAttribute('data-a') === a))
         break
       case 'layers':
       case 'layer':

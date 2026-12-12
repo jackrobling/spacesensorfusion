@@ -18,7 +18,7 @@ export type Track = {
   scores: number[]
   assigned: number
   manual: boolean
-  readings: { key: Clue; glyph: number }[]
+  readings: { key: Clue; glyph: number; at: number }[]
   group: number
   cover: string
   wave: number
@@ -37,7 +37,18 @@ export type Order =
   | { type: 'class'; id: number; value: number }
   | { type: 'piece'; id: number; key: Piece }
   | { type: 'vent' | 'finish' }
+export type Sample = {
+  t: number
+  hull: number
+  heatGJ: number
+  exposure: number
+  propellant: number
+  draw: number
+  cooling: number
+  net: number
+}
 export type Sim = {
+  samples: Sample[]
   t: number
   seed: number
   end: string

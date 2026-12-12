@@ -1,7 +1,7 @@
 import {badge,icon as i,mark,colour,km,num,time,className} from './art.ts'
 import {exercises as E,ids,postures,physical as P,tasks,pieces,glyphs,grades,type Task,type Piece} from './sim/data.ts'
 import {name,leader,confidence,probabilities,type Track,type Frame} from './sim/core.ts'
-import {power} from './sim/core.ts'
+import {power,dryMass} from './sim/core.ts'
 import {layers} from './plot.ts'
 
 export const el=(id:string)=>document.getElementById(id)!
@@ -53,7 +53,7 @@ export function layout(){
     </div>
     <div class="zoom">${tool('in','plus','Zoom in')}${tool('out','minus','Zoom out')}${tool('reset','centre','Reset camera')}</div>
     <div id="modelLabel"><small>TYPE 72 &nbsp;/&nbsp; HEAVY CRUISER</small><h1>HMS Parcae <em>C72</em></h1></div>
-    <div class="bottomTools"><span id="legend">${legend}</span><span id="camHelp">${i('mouse',14)} Drag to orbit &nbsp; · &nbsp; Shift to pan &nbsp; · &nbsp; Scroll to zoom</span></div>
+    <div id="shipdata"></div><div class="bottomTools"><span id="legend">${legend}</span><span id="camHelp">${i('mouse',14)} Drag to orbit &nbsp; · &nbsp; Shift to pan &nbsp; · &nbsp; Scroll to zoom</span></div>
     <div id="warning" hidden></div>
     <div id="mobilebar">${act('trackPanel',i('panelL')+'Tracks')}${act('plot',i('orbit'),'Tactical plot')}${act('ship',i('box'),'Ship view')}${act('details','Track '+i('panelR'))}</div>
     <div id="toast" role="status"></div>
@@ -77,7 +77,7 @@ export function layout(){
     <div><span id="watchName"></span><span id="remaining"></span></div>
     <div class="line"><div id="played"></div>${[25,50,75].map(v=>'<b style="left:'+v+'%"></b>').join('')}</div>
    </div>
-   <div class="autos">${act('watch',i('cpu',18)+'<span>Auto-watch</span><em class="switch"></em>','Toggle automated defence','auto')}${tool('menu','forward','Watch controls')}</div>
+   <div class="autos">${act('watch',i('cpu',18)+'<span>Auto-watch</span><em class="switch"></em>','Toggle automated defence','auto')}${tool('menu','settings2','Watch controls')}</div>
  </footer>
  <dialog id="modal"></dialog>`
 }
@@ -104,6 +104,8 @@ export function table(s:Frame,sel:number,sort:string,dir:number,filter:string){
  if(!tracks.length)put('list','<p class="empty">No matching tracks.</p>')
 }
 export function status(s:Frame){
+ const d=power(s)
+ put("shipdata",[["POSTURE",s.posture],["THERMAL LOAD",d.net.toFixed(1)+" MW"],["RADIATORS",postures[s.posture].wings*100+"%"],["PROPELLANT",num((s.mass-dryMass(s))/1000)+" t"]].map(([k,v])=>"<div>"+k+"<b>"+v+"</b></div>").join(""))
  const heat=s.heat/P.sink*100
  txt('heat',Math.round(heat)+'%');txt('hull',s.hull+'%')
  el('heatBar').style.width=heat+'%';el('hullBar').style.width=s.hull+'%'
@@ -146,7 +148,7 @@ export function detail(t:Track|undefined){
    parent.innerHTML=`
    <div class="heading">${i('cross',17)}Track details <div class="arrows">${tool('prev','left','Previous track')}${tool('next','right','Next track')}${act('closePanels',i('x'),'Close details','mobile')}</div></div>
    <div class="summary">
-    <div id="trackName"></div>
+    <div class="identity"><div id="trackName"></div><span title="Time left on card" id="until"></span></div>
     <div class="facts">
      <div>Range<b id="range"></b></div>
      <div>Bearing<b>${String(Math.round(t.bearing)).padStart(3,'0')}°</b></div>
@@ -182,16 +184,22 @@ export function detail(t:Track|undefined){
 }
 export function orders(s:Frame,t:Track|undefined,sensors:boolean){
  if(!t)return
+ txt('until',time(t.due-s.t).slice(3))
+ el('until').classList.toggle('urgent',t.due-s.t<=E.preparation)
  const station=(key:Task|Piece)=>{
    const data=key in tasks?tasks[key as Task]:pieces[key as Piece]
    const job=s.jobs.find(j=>j.key===key)
-   const text=job?job.due-s.t+'s':'count' in data&&data.count?s.stock[key as Piece]:''
+   const text=job?'':'count' in data&&data.count?s.stock[key as Piece]:''
    const hint='hint' in data?data.hint+' '+data.time+' s · '+data.heat+' MW':data.label+' · '+(data.time?data.time+' s · '+data.heat+' MW':'expendable')
    return act((job?'stop-':sensors?'task-':'cover-')+key,i(job?'x':data.symbol)+data.label+'<small>'+text+'</small>',job?'Cancel '+data.label+' on T-'+job.id:hint,job?'busy':'')
  }
  const generic=(Object.keys(sensors?tasks:pieces) as (Task|Piece)[]).map(station).join('')
  el('taskGrid').classList.toggle('def',!sensors)
  put('taskGrid',generic+(sensors?act('readings',i('history')+'Evidence','','evidence'):''))
+ for(const job of s.jobs){
+   const counter=el('taskGrid').querySelector('[data-a=stop-'+job.key+'] small')
+   if(counter)counter.textContent=job.due-s.t+'s'
+ }
  const job=s.jobs.find(j=>j.id===t.id)
  put('taskInfo',job?i('activity')+' T-'+job.id+' · '+(job.crew?'Crew':'Officer')+' task in progress':sensors?act('manager',i('scan',15)+'Sensor manager <em class="switch"></em>','Toggle crew tasking',s.settings.manager?'enabled':''):act('doctrine','Screen order · '+s.settings.doctrine+' '+i('settings2'),'Switch between single and paired orders'))
 }

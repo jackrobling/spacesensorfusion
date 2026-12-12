@@ -2,7 +2,7 @@ import {connect} from './engine.ts'
 import {confidence,name,type Frame} from './sim/core.ts'
 import {physical as P} from './sim/data.ts'
 export function debug(root:HTMLElement){
-  root.style.cssText='padding:20px;font:15px monospace;max-width:820px;margin:auto'
+  root.style.cssText='display:block;overflow:auto;padding:20px;font:15px monospace;max-width:820px;margin:auto'
   root.innerHTML='<h2>Picture Compiler / test plot</h2><button>Run</button> <button>Crew</button> <button>Read card</button> <button>Cycle posture</button> <button>Reset</button><pre></pre><canvas width="750" height="450" style="width:100%"></canvas><p></p>'
   const buttons=root.querySelectorAll('button')
   const ctx=root.querySelector('canvas')!.getContext('2d')!

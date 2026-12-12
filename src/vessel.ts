@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {physical as P,postures} from './sim/data.ts'
+import {physical as P,postures,exercises as E} from './sim/data.ts'
 import type {Frame} from './sim/core.ts'
 
 /** Parcae's local frame has the bow along +X and dorsal along +Y. */
@@ -131,7 +131,7 @@ export class Vessel {
    const delta=(time-this.lastTime)*.001
    this.lastTime=time
    this.deployed=reduced?target:this.deployed+Math.sign(target-this.deployed)*Math.min(Math.abs(target-this.deployed),delta*1.35)
-   const vent=s.t-s.ventedAt<36
+   const vent=s.t-s.ventedAt<E.coolingDuration
    const signature=[big,yaw,pitch,scale,x,y,res,s.posture,Math.round(this.deployed*100),Math.floor(s.heat/P.sink*50),vent].join(',')
    if(signature===this.last)return
    this.last=signature

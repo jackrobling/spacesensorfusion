@@ -349,7 +349,7 @@ export class Plot {
        occupied.push([x1-3,py-9,x2+3,py+(extra?25:9)])
      }
    }
-   this.axes(c)
+   if(this.w>=540&&this.h>400)this.axes(c)
  }
  symbol(c:CanvasRenderingContext2D,n:number,p:XY,size:number){
    c.drawImage(this.symbols,role(n)*96,0,96,96,p.x-size,p.y-size,size*2,size*2)

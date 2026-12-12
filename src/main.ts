@@ -1,4 +1,5 @@
 import './style.css'
+import './controls.css'
 import {connect} from './engine.ts'
 import {debug} from './debug.ts'
 import {Plot,layers} from './plot.ts'
@@ -95,7 +96,7 @@ function game(){
  plot.pick=select
  const doTask=(op:Command)=>{
    send(op)
-   if(!playing)toast('Order queued. Press play to advance time.')
+   if(!playing)toast('Order received. Play to advance time.')
  }
  const step=(delta:number)=>{
    const index=s.tracks.findIndex(t=>t.id===sel)
@@ -150,6 +151,9 @@ function game(){
        document.querySelectorAll('#projection button').forEach(b=>b.classList.toggle('on',b.getAttribute('data-a')===a));break
      case 'in':case 'out':plot.magnify(a==='in'?1.2:1/1.2);break
      case 'reset':plot.reset();break
+     case 'begin':resume=false;close();send({type:'play',value:true});break
+     case 'inspect':close();run('ship');break
+     case 'rate':send({type:'speed',value:+v});close();break
      case 'speed':send({type:'speed',value:+v});break
      case 'play':send({type:'play',value:!playing});break
      case 'brief':case 'settings':case 'log':case 'readings':case 'menu':case 'systems':case 'finish':case 'restart':case 'vent':case 'stress':

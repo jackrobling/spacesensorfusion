@@ -69,16 +69,16 @@ export type Kind=keyof typeof kinds
 // Plot directions are authored for composition. Arrival times are scenario beats.
 export type Card=[Kind,number,number,number,number[],number?]
 export const opening:Card[]=[
-  ['spear',42860,39,27,[13,48,30,9]],
-  ['cruiser',58420,319,19,[86,7,4,3],0],
+  ['spear',42860,39,31,[13,48,30,9]],
+  ['cruiser',58420,319,23,[86,7,4,3],0],
   ['lantern',31400,260,10,[8,21,59,12]],
-  ['liner',48210,207,3,[4,3,4,89],3],
+  ['liner',48210,207,-6,[4,3,4,89],3],
   ['mimic',38500,82,9,[9,62,21,8]],
-  ['sail',24580,144,4,[3,9,84,4],2],
+  ['sail',24580,135,-10,[3,9,84,4],2],
   ['pilgrim',62050,346,32,[39,19,10,32]],
-  ['courier',52640,287,24,[2,4,3,91],3],
-  ['double',17760,233,16,[5,85,9,1],1],
-  ['shade',0,111,8,[53,21,20,6]],
+  ['courier',52640,280,22,[2,4,3,91],3],
+  ['double',17760,238,2,[5,85,9,1],1],
+  ['shade',0,115,3,[53,21,20,6]],
 ]
 export const follow:Kind[]=['spear','mimic','pilgrim','liner','shade','double','lantern','cruiser','mimic','sail','courier','spear']
 export const rules = {

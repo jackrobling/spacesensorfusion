@@ -1,2 +1,200 @@
+import './style.css'
+import {connect} from './engine.ts'
 import {debug} from './debug.ts'
-debug(document.getElementById('app')!)
+import {Plot,layers} from './plot.ts'
+import {icon,colour,time,mark,km} from './art.ts'
+import {el,layout,act,choices,bar,detail,orders,table,status,put,txt} from './ui.ts'
+import {type Frame,type Track,name} from './sim/core.ts'
+import {exercises as E,tasks,pieces,type Task,type Piece,type Posture} from './sim/data.ts'
+import type {Command,Packet} from './sim/worker.ts'
+import {panel} from './panels.ts'
+
+if(location.hash==='#debug')debug(el('app'))
+else game()
+function game(){
+ el('app').innerHTML=layout()
+ const plot=new Plot(el('viewport'))
+ let s:Frame,playing=false,speed:number=E.speed,sel=104,sort='id',dir=1,filter='All',sensors=true
+ let page='',resume=false,lastPage='',toastTimer=0
+ const modal=el('modal') as HTMLDialogElement
+ let sound=false,ctx:AudioContext|undefined
+ const tune=(f=550)=>{
+   if(!sound)return
+   try{
+     ctx??=new AudioContext()
+     const o=ctx.createOscillator(),g=ctx.createGain()
+     o.connect(g);g.connect(ctx.destination);o.frequency.value=f
+     g.gain.setValueAtTime(.034,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.14)
+     o.start();o.stop(ctx.currentTime+.15)
+   }catch{sound=false}
+ }
+ const toast=(msg:string)=>{
+   txt('toast',msg)
+   clearTimeout(toastTimer)
+   toastTimer=window.setTimeout(()=>txt('toast',''),3000)
+ }
+ const current=()=>s.tracks.find(t=>t.id===sel)
+ const render=()=>{
+   if(!current())sel=s.tracks[0]?.id||0
+   const t=current()
+   plot.show(s,sel,playing)
+   table(s,sel,sort,dir,filter);status(s);detail(t);orders(s,t,sensors);bar(s,playing,speed)
+ }
+ const receive=({state,playing:run,speed:rate,message}:Packet)=>{
+   if(s&&state.hits>s.hits)tune(140)
+   if(s&&s.wave!==state.wave)tune(880)
+   playing=run;speed=rate;s=state
+   if(message)toast(message)
+   render()
+   if(s.end&&page!=='debrief')open('debrief')
+ }
+ const send=connect(receive)
+ const pick=(id:number,scroll=false)=>{
+   sel=id;render()
+   if(scroll)document.getElementById('r'+id)?.parentElement?.scrollIntoView({block:'nearest'})
+ }
+ const close=()=>{
+   if(s.end&&page==='debrief')return
+   modal.close();page='';lastPage=''
+   if(resume)send({type:'play',value:true})
+   resume=false
+ }
+ function open(key:string){
+   if(!modal.open){
+     resume=playing
+     if(playing)send({type:'play',value:false})
+   }
+   if(key!==page)lastPage=page
+   page=key
+   modal.innerHTML=panel(key,s,current(),lastPage)
+   if(!modal.open)modal.showModal()
+   modal.scrollTop=0
+ }
+ modal.oncancel=e=>{e.preventDefault();close()}
+ modal.onclick=e=>{
+   if(e.target!==modal)return
+   const r=modal.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+ }
+ function reset(stress=false){
+   resume=false;page='';lastPage='';sel=104;filter='All';sort='id';dir=1;modal.close()
+   sensors=true;plot.ship=false;plot.flat=false;plot.reset()
+   el('app').className=''
+   highlight('plot',['plot','ship']);highlight('sensors',['sensors','defence'])
+   document.querySelector('[data-a="3d"]')!.classList.add('on')
+   document.querySelector('[data-a="2d"]')!.classList.remove('on')
+   send({type:'reset',stress})
+ }
+ const drawers=(which='')=>{for(const a of ['details','trackPanel'])el('app').classList.toggle(a,a===which)}
+ const hide=()=>{el('filterMenu').hidden=true;el('layersMenu').hidden=true}
+ const highlight=(which:string,keys:string[])=>keys.forEach(k=>document.querySelector('[data-a="'+k+'"]')!.classList.toggle('current',which===k))
+ const select=(id:number)=>{
+    pick(id,true)
+    if(window.innerWidth<=960)drawers('details')
+ }
+ plot.pick=select
+ const doTask=(op:Command)=>{
+   send(op)
+   if(!playing)toast('Order queued. Press play to advance time.')
+ }
+ const step=(delta:number)=>{
+   const index=s.tracks.findIndex(t=>t.id===sel)
+   if(s.tracks.length)pick(s.tracks[(index+delta+s.tracks.length)%s.tracks.length].id,true)
+ }
+ function run(a:string){
+   if(!s)return
+   if(a!=='filter'&&a!=='layers'&&!a.startsWith('layer-'))hide()
+   const [key,v]=a.split('-')
+   const t=current()
+   if(a!=='sound')tune()
+   switch(key){
+     case 'pick':select(+v);break
+     case 'next':step(1);break
+     case 'prev':step(-1);break
+     case 'manager':case 'watch':send({type:'settings',value:{[key]:!s.settings[key]}});break
+     case 'doctrine':send({type:'settings',value:{doctrine:s.settings.doctrine==='Single'?'Pair':'Single'}});break
+     case 'id':case 'release':if(t)send({type:'class',id:t.id,value:key==='id'?+v:-1});break
+     case 'task':if(t)doTask({type:'task',key:v as Task,id:t.id});break
+     case 'cover':if(t)open('confirm-'+v);break
+     case 'commit':
+       close()
+       if(t)doTask({type:'piece',key:v as Piece,id:t.id})
+       break
+     case 'stop':send({type:'stop',key:v as Task});break
+     case 'sensors':case 'defence':
+       sensors=key==='sensors';highlight(key,['sensors','defence']);render()
+       el('orders').scrollIntoView({block:'nearest'});break
+     case 'filter':
+       el('layersMenu').hidden=true
+       put('filterMenu',choices('view',['All','Unknown','Hostile','Decoy','Civil'],filter))
+       el('filterMenu').hidden=!el('filterMenu').hidden;break
+     case 'view':filter=v;render();break
+     case 'sort':
+       dir=sort===v?-dir:1;sort=v;render()
+       document.querySelectorAll('.columns button').forEach(b=>b.classList.toggle('lit',b.getAttribute('data-a')===a))
+       break
+     case 'layers':case 'layer':
+       el('filterMenu').hidden=true
+       if(v){
+         const k=v as keyof typeof layers
+         plot.settings[k]=!plot.settings[k];plot.change()
+       }else el('layersMenu').hidden=!el('layersMenu').hidden
+       put('layersMenu',(Object.keys(layers) as (keyof typeof layers)[]).map(k=>act('layer-'+k,layers[k],'',plot.settings[k]?'chosen':'')).join(''))
+       break
+     case 'plot':case 'ship':
+       drawers();plot.ship=a==='ship';plot.change();highlight(key,['plot','ship'])
+       el('app').classList.toggle('inspect',plot.ship)
+       break
+     case '3d':case '2d':
+       plot.flat=a==='2d';plot.reset()
+       document.querySelectorAll('#projection button').forEach(b=>b.classList.toggle('on',b.getAttribute('data-a')===a));break
+     case 'in':case 'out':plot.magnify(a==='in'?1.2:1/1.2);break
+     case 'reset':plot.reset();break
+     case 'speed':send({type:'speed',value:+v});break
+     case 'play':send({type:'play',value:!playing});break
+     case 'brief':case 'settings':case 'log':case 'readings':case 'menu':case 'systems':case 'finish':case 'restart':case 'vent':case 'stress':
+       open(a);break
+     case 'finishNow':send({type:'finish'});break
+     case 'ventNow':close();send({type:'vent'});break
+     case 'again':reset();break
+     case 'exercise':reset(true);break
+     case 'close':close();break
+     case 'back':open(lastPage||'menu');break
+     case 'details':case 'trackPanel':drawers(a);break
+     case 'closePanels':drawers();break
+     case 'sound':sound=!sound;tune();document.querySelector('[data-a=sound]')!.innerHTML=icon(sound?'sound':'mute',17);toast(sound?'Audio on':'Audio off');break
+     case 'full':
+       if(document.fullscreenElement)document.exitFullscreen()
+       else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Full screen unavailable.'))
+       else toast('Full screen unavailable.')
+       break
+   }
+ }
+ document.addEventListener('click',event=>{
+   const n=(event.target as HTMLElement).closest<HTMLElement>('[data-a]')
+   if(n?.dataset.a)run(n.dataset.a)
+   else hide()
+ })
+ document.addEventListener('change',e=>{
+   const node=e.target as HTMLInputElement
+   if(node.id==='posture')send({type:'posture',value:node.value as Posture})
+   if(node.dataset.setting)send({type:'settings',value:{[node.dataset.setting]:node.type==='checkbox'?node.checked:+node.value}})
+ })
+ document.addEventListener('input',e=>{
+   const node=e.target as HTMLInputElement
+   if(node.type==='range')node.parentElement!.querySelector('output')!.textContent=node.value+'%'
+ })
+ window.addEventListener('keydown',e=>{
+   if(!s||modal.open||e.metaKey||e.ctrlKey||e.altKey||['INPUT','SELECT'].includes((e.target as HTMLElement)?.tagName))return
+   const k=e.key.toLowerCase()
+   if(k==='escape'){hide();drawers();return}
+   if(k.startsWith('arrow')){
+     e.preventDefault()
+     if(e.shiftKey||k==='arrowup'||k==='arrowdown')plot.rotate(k==='arrowright'?8:k==='arrowleft'?-8:0,k==='arrowup'?5:k==='arrowdown'?-5:0)
+     else step(k==='arrowright'?1:-1)
+     return
+   }
+   const a=({' ':'play','+':'in','=':'in','-':'out','0':'reset','b':'brief','l':'log','i':plot.ship?'plot':'ship','1':'id-0','2':'id-1','3':'id-2','4':'id-3','m':'manager'} as Record<string,string>)[k]
+   if(a){e.preventDefault();if(!e.repeat)run(a)}
+ })
+}

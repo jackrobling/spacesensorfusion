@@ -1,290 +1,385 @@
-import {cover,resolve,adapt,guard} from './watch.ts'
-import {exercises as E, physical as P, postures, kinds, tasks, opening, follow, ratings, pieces, glyphs, ids, rules,
-  type Kind, type Card, type Task, type Clue, type Piece, type Twist, type Posture} from './data.ts'
-import {drive} from './physics.ts'
+import { cover, resolve, adapt, guard } from './watch.ts'
+import {
+  exercises as E,
+  physical as P,
+  postures,
+  kinds,
+  tasks,
+  opening,
+  follow,
+  ratings,
+  pieces,
+  glyphs,
+  ids,
+  type Card,
+  type Task,
+  type Piece,
+  type Twist,
+} from './data.ts'
+import { drive } from './physics.ts'
 
-export type Track={
-  id:number, range:number, initial:number, bearing:number, elevation:number, born:number, due:number,
-  scores:number[], assigned:number, manual:boolean, readings:{key:Clue, glyph:number}[],
-  group:number, cover:string, wave:number, outcome:string, grade:number, counted:boolean
+export * from './state.ts'
+import {
+  confidence,
+  note,
+  name,
+  clamp,
+  probabilities,
+  leader,
+  type Track,
+  type Order,
+  type Frame,
+  type Sim,
+} from './state.ts'
+function random(s: Sim) {
+  s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0
+  return s.seed / 4294967296
 }
-export type Settings={ [K in keyof typeof E.defaults]: (typeof E.defaults)[K] }
-export type Job={id:number, key:Task|Piece, start:number, due:number, crew:boolean}
-export type Notice={time:number, channel:string, text:string}
-export type Order=
-  | {type:'posture', value:Posture}
-  | {type:'settings', value:Partial<Settings>}
-  | {type:'task', id:number,key:Task}
-  | {type:'stop',key:Task|Piece}
-  | {type:'class',id:number,value:number}
-  | {type:'piece',id:number,key:Piece}
-  | {type:'vent'|'finish'}
-export type Sim={
-  t:number, seed:number, end:string, wave:number, id:number, tracks:Track[], archive:Track[],
-  truth:Record<number,Kind>, jobs:Job[], feed:Notice[], settings:Settings, posture:Posture,
-  heat:number, load:number, spent:Record<string,number>, mass:number, hull:number, exposure:number,
-  litres:number, locked:boolean, hits:number, wastes:number, breaches:number, shots:number,
-  stock:Record<Piece,number>, pressure:Record<Twist,number>, twists:Twist[], highWater:number,
-  nextWard:number, stress:boolean, pulse:number, ventedAt:number
-}
-export type Frame=Omit<Sim,'truth'> & {truth?:Sim['truth']}
-export const clamp=(x:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x))
-export const name=(t:Track)=>'T-'+t.id
-export function probabilities(t:Track){
-  const sum=t.scores.reduce((a,b)=>a+b,0)
-  return t.scores.map(v=>100*v/sum)
-}
-export const leader=(t:Track)=>t.scores.indexOf(Math.max(...t.scores))
-export const confidence=(t:Track)=>Math.round(probabilities(t)[leader(t)])
-export function note(s:Sim,channel:string,text:string){
-  s.feed.unshift({time:s.t,channel,text})
-  if(s.feed.length>E.maxLog)s.feed.pop()
-}
-function random(s:Sim){
-  s.seed=(Math.imul(s.seed,1664525)+1013904223)>>>0
-  return s.seed/4294967296
-}
-function add(s:Sim,[kind,range,bearing,elevation,scores,assigned=-1]:Card,index:number){
-  const id=s.id++
-  s.truth[id]=kind
-  const t:Track={id,initial:range||Math.round(40000+random(s)*20000),range,bearing,elevation,
-    born:s.t,due:s.wave*E.waveInterval+E.decision+index*E.spacing,scores:[...scores],
-    assigned,manual:false,readings:[],group:0,cover:'',wave:s.wave,outcome:'',grade:-1,counted:false}
-  if (kind==='pilgrim'||kind==='liner'||kind==='courier')
-    t.readings.push({key:'registry',glyph:3})
+function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: Card, index: number) {
+  const id = s.id++
+  s.truth[id] = kind
+  const t: Track = {
+    id,
+    initial: range || Math.round(40000 + random(s) * 20000),
+    range,
+    bearing,
+    elevation,
+    born: s.t,
+    due: s.wave * E.waveInterval + E.decision + index * E.spacing,
+    scores: [...scores],
+    assigned,
+    manual: false,
+    readings: [],
+    group: 0,
+    cover: '',
+    wave: s.wave,
+    outcome: '',
+    grade: -1,
+    counted: false,
+  }
+  if (kind === 'pilgrim' || kind === 'liner' || kind === 'courier') {
+    t.readings.push({ key: 'registry', glyph: 3 })
+    t.scores[3] *= ratings.registry ** ((s.settings.trust - E.defaults.trust) / 25)
+  }
+  if (s.t > 0) assess(s, t)
   s.tracks.push(t)
   return t
 }
-export function start(seed=E.seed,stress=false):Sim{
-  const s:Sim={t:0,seed,end:'',wave:0,id:104,tracks:[],archive:[],truth:{},jobs:[],feed:[],
-    settings:{...E.defaults},posture:'Combat',heat:E.initialHeat*P.sink,load:0,spent:{},mass:P.mass,hull:E.maxHull,
-    exposure:E.exposure,litres:P.ventMass,locked:false,hits:0,wastes:0,breaches:0,shots:0,
-    stock:Object.fromEntries(Object.entries(pieces).map(([k,v])=>[k,v.count])) as Sim['stock'],
-    pressure:{deep:0,echo:0,pulse:0,profile:0,ward:0,late:0},twists:[],highWater:E.initialHeat*P.sink,
-    nextWard:0,stress,pulse:-1000,ventedAt:-1000}
-  opening.forEach((c,i)=>add(s,c,i))
-  s.tracks[0].readings.push({key:'spectrum',glyph:1})
-  if(stress){
-    while(s.tracks.length<E.maxContacts){
-      const t=add(s,['lantern',Math.round(12000+random(s)*210000),random(s)*360,random(s)*70-35,[7,10,80,3],2],0)
-      t.due=E.duration
+export function start(seed = E.seed, stress = false): Sim {
+  const s: Sim = {
+    t: 0,
+    seed,
+    end: '',
+    wave: 0,
+    id: 104,
+    tracks: [],
+    archive: [],
+    truth: {},
+    jobs: [],
+    feed: [],
+    settings: { ...E.defaults },
+    posture: 'Combat',
+    heat: E.initialHeat * P.sink,
+    load: 0,
+    spent: {},
+    mass: P.mass,
+    hull: E.maxHull,
+    exposure: E.exposure,
+    litres: P.ventMass,
+    locked: false,
+    hits: 0,
+    wastes: 0,
+    breaches: 0,
+    shots: 0,
+    stock: Object.fromEntries(Object.entries(pieces).map(([k, v]) => [k, v.count])) as Sim['stock'],
+    pressure: { deep: 0, echo: 0, pulse: 0, profile: 0, ward: 0, late: 0 },
+    twists: [],
+    highWater: E.initialHeat * P.sink,
+    nextWard: 0,
+    stress,
+    pulse: -1000,
+    ventedAt: -1000,
+  }
+  opening.forEach((c, i) => add(s, c, i))
+  s.tracks[0].readings.push({ key: 'spectrum', glyph: 1 })
+  if (stress) {
+    while (s.tracks.length < E.maxContacts) {
+      const t = add(
+        s,
+        [
+          'lantern',
+          Math.round(12000 + random(s) * 210000),
+          random(s) * 360,
+          random(s) * 70 - 35,
+          [7, 10, 80, 3],
+          2,
+        ],
+        0,
+      )
+      t.due = E.duration
     }
   }
-  note(s,'Bridge','First watch. Keep Parcae intact and protect civil traffic.')
-  note(s,'Picket','HMS Iris and HMS Hebe on station.')
-  note(s,'Ops','Picture established. '+s.tracks.length+' tracks in volume.')
-  s.load=power(s).net
+  note(s, 'Bridge', 'First watch. Keep Parcae intact and protect civil traffic.')
+  note(s, 'Picket', 'HMS Iris and HMS Hebe on station.')
+  note(s, 'Ops', 'Picture established. ' + s.tracks.length + ' tracks in volume.')
+  s.load = power(s).net
   return s
 }
 
-function assess(s:Sim,t:Track){
-  if(t.manual)return
-  t.assigned=s.settings.autoId && !t.group && confidence(t)>=s.settings.threshold ?leader(t):-1
+function assess(s: Sim, t: Track) {
+  if (t.manual) return
+  t.assigned = s.settings.autoId && !t.group && confidence(t) >= s.settings.threshold ? leader(t) : -1
 }
 // A deck of abstract clues. The same glyph can be printed on different cards.
-function read(s:Sim,t:Track,key:Task,crew=false){
-  const card=kinds[s.truth[t.id]]
-  let glyph=key==='deep'?card.trueId:card.card
-  if(key==='echo' && !s.twists.includes('echo'))glyph=card.trueId
-  if(key==='profile' && s.twists.includes('profile'))glyph=(glyph+1)%4
-  if(key==='pulse' && s.twists.includes('pulse'))glyph=(glyph+2)%4
-  if(key==='deep')t.grade=glyph
-  const n=t.readings.filter(r=>r.key===key).length
-  if(key!=='deep' && random(s)<t.range/E.sector*E.uncertainty)glyph=Math.floor(random(s)*4)
-  const factor=tasks[key].cost**(s.settings.discount?1/(1+n):1)
-  t.scores[glyph]*=factor
-  if(key==='deep')t.scores[glyph]=Math.max(t.scores[glyph],E.sealBias*Math.max(...t.scores))
-  t.scores=probabilities(t)
-  t.readings.push({key,glyph})
-  if(key==='profile'||key==='deep'||key==='pulse'){
-    t.range=t.initial
-    if(t.group)split(s,t)
+function read(s: Sim, t: Track, key: Task, crew = false) {
+  const card = kinds[s.truth[t.id]]
+  let glyph = key === 'deep' ? card.trueId : card.card
+  if (key === 'echo' && !s.twists.includes('echo')) glyph = card.trueId
+  if (key === 'profile' && s.twists.includes('profile')) glyph = (glyph + 1) % 4
+  if (key === 'pulse' && s.twists.includes('pulse')) glyph = (glyph + 2) % 4
+  if (key === 'deep') t.grade = glyph
+  const n = t.readings.filter((r) => r.key === key).length
+  if (key !== 'deep' && random(s) < (t.range / E.sector) * E.uncertainty) glyph = Math.floor(random(s) * 4)
+  const factor = tasks[key].cost ** (s.settings.discount ? 1 / (1 + n) : 1)
+  t.scores[glyph] *= factor
+  if (key === 'deep') t.scores[glyph] = Math.max(t.scores[glyph], E.sealBias * Math.max(...t.scores))
+  t.scores = probabilities(t)
+  t.readings.push({ key, glyph })
+  if (key === 'profile' || key === 'deep' || key === 'pulse') {
+    t.range = t.initial
+    if (t.group) split(s, t)
   }
-  assess(s,t)
-  if(!crew&&key!=='pulse')note(s,'Analysis',name(t)+' · '+tasks[key].label+' returned '+glyphs[glyph]+'.')
+  assess(s, t)
+  if (!crew && key !== 'pulse')
+    note(s, 'Analysis', name(t) + ' · ' + tasks[key].label + ' returned ' + glyphs[glyph] + '.')
 }
-function split(s:Sim,t:Track){
-  if(!t.group)return
-  for(let i=0;i<t.group;i++){
-    const child=add(s,[i%2?'mimic':'sail',t.initial,t.bearing+6*(i+1),t.elevation-12+i*4,[18,34,34,14]],0)
-    child.due=t.due+E.splitOffset*(i+1)
-    child.born=t.born
+function split(s: Sim, t: Track) {
+  if (!t.group) return
+  for (let i = 0; i < t.group; i++) {
+    const child = add(
+      s,
+      [
+        i % 2 ? 'mimic' : 'sail',
+        t.initial,
+        t.bearing + 6 * (i + 1),
+        t.elevation - 12 + i * 4,
+        [18, 34, 34, 14],
+      ],
+      0,
+    )
+    child.due = t.due + E.splitOffset * (i + 1)
+    child.born = t.born
   }
-  note(s,'Picket',name(t)+' resolved into '+(t.group+1)+' tracks.')
-  t.group=0
+  note(s, 'Picket', name(t) + ' resolved into ' + (t.group + 1) + ' tracks.')
+  t.group = 0
 }
-export function nextWave(s:Sim){
+export function nextWave(s: Sim) {
   ++s.wave
-  const deck=[...follow]
-  if(s.wave===2||s.wave===3)deck[0]='mask'
-  for(let i=deck.length-1;i>0;i--){
-    const j=Math.floor(random(s)*(i+1))
-    ;[deck[i],deck[j]]=[deck[j],deck[i]]
+  const deck = [...follow]
+  if (s.wave === 2 || s.wave === 3) deck[0] = 'mask'
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(random(s) * (i + 1))
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
   }
-  for(let i=0;i<deck.length;i++){
-    const kind=deck[i],civil=kinds[kind].trueId===3
-    const scores=civil?[4,2,4,90]:[23,35,29,13]
-    const t=add(s,[kind,(i===4||s.twists.includes('late')&&i%4===1)?0:Math.floor(34000+random(s)*30000),
-      (i*31+s.wave*43)%360,random(s)*36-6,scores,civil?3:-1],i)
-    if(i===0)t.group=s.twists.includes('deep')?5:2
+  for (let i = 0; i < deck.length; i++) {
+    const kind = deck[i],
+      civil = kinds[kind].trueId === 3
+    const scores = civil ? [4, 2, 4, 90] : [23, 35, 29, 13]
+    const t = add(
+      s,
+      [
+        kind,
+        i === 4 || (s.twists.includes('late') && i % 4 === 1) ? 0 : Math.floor(34000 + random(s) * 30000),
+        (i * 31 + s.wave * 43) % 360,
+        random(s) * 36 - 6,
+        scores,
+        civil ? 3 : -1,
+      ],
+      i,
+    )
+    if (i === 0) t.group = s.twists.includes('deep') ? 5 : 2
   }
-  note(s,'Bridge',E.watch[s.wave]+'. Fresh contacts plotted.')
+  note(s, 'Bridge', E.watch[s.wave] + '. Fresh contacts plotted.')
 }
-export function task(s:Sim,t:Track,key:Task,crew=false){
-  const item=tasks[key]
-  if(key!=='pulse'&&t.due-s.t<=item.time)return 'Too little time on this card.'
-  if(s.locked)return 'Thermal lock. Wait for cooling or vent.'
-  if(s.posture==='EMCON'&&item.exposure)return 'EMCON holds active tasks.'
-  if(s.jobs.some(j=>j.key===key||key==='deep'&&j.key==='focus'))return 'Station already tasked.'
-  if(!crew&&s.twists.includes('late')&&key==='spectrum'&&!t.range)return 'Dark card. Resolve its range first.'
-  const time=item.time*(s.twists.includes('echo')&&key==='echo'?2:1)
-  s.jobs.push({id:t.id,key,start:s.t,due:s.t+time,crew})
-  s.exposure=clamp(s.exposure+item.exposure,0,100)
-  if(key==='pulse')s.pulse=s.t
-  if(item.exposure && key in s.pressure)s.pressure[key as Twist]++
+export function task(s: Sim, t: Track, key: Task, crew = false) {
+  const item = tasks[key]
+
+  if (s.locked) return 'Thermal lock. Wait for cooling or vent.'
+  if (s.posture === 'EMCON' && item.exposure) return 'EMCON holds active tasks.'
+  if (s.jobs.some((j) => j.key === key || (key === 'deep' && j.key === 'focus')))
+    return 'Station already tasked.'
+  if (s.twists.includes('late') && key === 'spectrum' && !t.range)
+    return 'Dark card. Resolve its range first.'
+  const time = item.time * (s.twists.includes('echo') && key === 'echo' ? 2 : 1)
+  if (key !== 'pulse' && t.due - s.t <= time) return 'Too little time on this card.'
+  s.jobs.push({ id: t.id, key, start: s.t, due: s.t + time, crew })
+  s.exposure = clamp(s.exposure + item.exposure, 0, 100)
+  if (key === 'pulse') s.pulse = s.t
+  if (item.exposure && key in s.pressure) s.pressure[key as Twist]++
   return ''
 }
-export function order(s:Sim,a:Order):string{
-  if(s.end)return 'Watch concluded.'
-  switch(a.type){
-    case 'finish':s.end='Watch ended by officer';return ''
-    case 'settings':{
-      if(a.value.standing&&(s.locked||s.posture==='EMCON'))return 'Standing wards unavailable in this posture or thermal lock.'
-      if(a.value.standing){
-        s.nextWard=s.t+E.reviewInterval
+export function order(s: Sim, a: Order): string {
+  if (s.end) return 'Watch concluded.'
+  switch (a.type) {
+    case 'finish':
+      s.end = 'Watch ended by officer'
+      return ''
+    case 'settings': {
+      if (a.value.standing && (s.locked || s.posture === 'EMCON'))
+        return 'Standing wards unavailable in this posture or thermal lock.'
+      if (a.value.standing) {
+        s.nextWard = s.t + E.reviewInterval
         s.pressure.ward++
-        note(s,'Thermal','Standing wards enabled. Continuous heat load.')
+        note(s, 'Thermal', 'Standing wards enabled. Continuous heat load.')
       }
-      const old=s.settings
-      s.settings={...old,...a.value}
-      for(const t of s.tracks){
-        if(a.value.trust!==undefined&&t.readings.some(r=>r.key==='registry')){
-          t.scores[3]*=ratings.registry**((s.settings.trust-old.trust)/25)
-          t.scores=probabilities(t)
+      const old = s.settings
+      s.settings = { ...old, ...a.value }
+      for (const t of s.tracks) {
+        if (a.value.trust !== undefined && t.readings.some((r) => r.key === 'registry')) {
+          t.scores[3] *= ratings.registry ** ((s.settings.trust - old.trust) / 25)
+          t.scores = probabilities(t)
         }
-        if(a.value.trust!==undefined||a.value.threshold!==undefined||a.value.autoId!==undefined)assess(s,t)
+        if (a.value.trust !== undefined || a.value.threshold !== undefined || a.value.autoId !== undefined)
+          assess(s, t)
       }
-      if(!s.settings.manager)s.jobs=s.jobs.filter(j=>!j.crew)
+      if (!s.settings.manager) s.jobs = s.jobs.filter((j) => !j.crew)
       return ''
     }
-    case 'stop':s.jobs=s.jobs.filter(j=>j.key!==a.key);return ''
+    case 'stop':
+      s.jobs = s.jobs.filter((j) => j.key !== a.key)
+      return ''
     case 'posture':
-      if(a.value!=='EMCON'&&s.mass<=dryMass(s))return 'Propellant exhausted.'
-      s.posture=a.value
-      if(a.value==='EMCON')s.settings.standing=false
-      if(s.posture==='EMCON')s.jobs=s.jobs.filter(j=>j.key in tasks && !tasks[j.key as Task].exposure)
-      s.load=power(s).net
-      note(s,'Bridge','Posture changed to '+a.value+'.')
+      if (a.value !== 'EMCON' && s.mass <= dryMass(s)) return 'Propellant exhausted.'
+      s.posture = a.value
+      if (a.value === 'EMCON') s.settings.standing = false
+      if (s.posture === 'EMCON')
+        s.jobs = s.jobs.filter((j) => j.key in tasks && !tasks[j.key as Task].exposure)
+      s.load = power(s).net
+      note(s, 'Bridge', 'Posture changed to ' + a.value + '.')
       return ''
     case 'vent':
-      if(!s.litres)return 'Water reserve spent.'
-      if(s.heat<=0)return 'Sink already cold.'
-      s.heat=0;s.mass-=s.litres;s.litres=0;s.locked=false;s.ventedAt=s.t
-      s.exposure=Math.min(100,s.exposure+E.ventLamp)
-      note(s,'Thermal','Jacket vented. Emergency water spent.')
+      if (!s.litres) return 'Water reserve spent.'
+      if (s.heat <= 0) return 'Sink already cold.'
+      s.heat = 0
+      s.mass -= s.litres
+      s.litres = 0
+      s.locked = false
+      s.ventedAt = s.t
+      s.exposure = Math.min(100, s.exposure + E.ventLamp)
+      note(s, 'Thermal', 'Jacket vented. Emergency water spent.')
       return ''
-    default:{
-      const t=s.tracks.find(t=>t.id===a.id)
-      if(!t)return 'Track has left the plot.'
-      if(a.type==='task')return task(s,t,a.key)
-      if(a.type==='piece')return cover(s,t,a.key)
-      t.manual=a.value!==-1;t.assigned=a.value
-      if(t.manual)s.jobs=s.jobs.filter(j=>!j.crew||j.id!==t.id)
-      note(s,'Ops',name(t)+(t.manual?' marked '+ids[t.assigned]+'.':' released to crew.'))
+    default: {
+      const t = s.tracks.find((t) => t.id === a.id)
+      if (!t) return 'Track has left the plot.'
+      if (a.type === 'task') return task(s, t, a.key)
+      if (a.type === 'piece') return cover(s, t, a.key)
+      t.manual = a.value !== -1
+      t.assigned = a.value
+      if (t.manual) s.jobs = s.jobs.filter((j) => !j.crew || j.id !== t.id)
+      note(s, 'Ops', name(t) + (t.manual ? ' marked ' + ids[t.assigned] + '.' : ' released to crew.'))
       return ''
     }
   }
 }
 
-function loads(s:Frame){
-  const result:Record<string,number>={Hotel:postures[s.posture].load}
-  if(s.settings.standing){
-    result[pieces.wardA.label]=pieces.wardA.heat
-    result[pieces.wardB.label]=pieces.wardB.heat
+function loads(s: Frame) {
+  const result: Record<string, number> = { Hotel: postures[s.posture].load }
+  if (s.settings.standing) {
+    result[pieces.wardA.label] = pieces.wardA.heat
+    result[pieces.wardB.label] = pieces.wardB.heat
   }
-  for(const j of s.jobs){
-    const item=j.key in tasks?tasks[j.key as Task]:pieces[j.key as Piece]
-    result[item.label]=item.heat
+  for (const j of s.jobs) {
+    const item = j.key in tasks ? tasks[j.key as Task] : pieces[j.key as Piece]
+    result[item.label] = item.heat
   }
   return result
 }
-export function power(s:Frame){
-  const d=drive(s.posture,s.mass)
-  const draw=Object.values(loads(s)).reduce((a,b)=>a+b)
-  return {...d,draw,net:draw-d.cooling}
+export function power(s: Frame) {
+  const d = drive(s.posture, s.mass)
+  const draw = Object.values(loads(s)).reduce((a, b) => a + b)
+  return { ...d, draw, net: draw - d.cooling }
 }
-function integrate(s:Sim){
-  const current=drive(s.posture,s.mass)
-  const load=loads(s)
-  let draw=0
-  for(const [k,v] of Object.entries(load)){
-    s.spent[k]=(s.spent[k]||0)+v*E.tick
-    draw+=v
+function integrate(s: Sim) {
+  const current = drive(s.posture, s.mass)
+  const load = loads(s)
+  let draw = 0
+  for (const [k, v] of Object.entries(load)) {
+    s.spent[k] = (s.spent[k] || 0) + v * E.tick
+    draw += v
   }
-  s.load=draw-current.cooling
-  s.heat=clamp(s.heat+s.load*E.tick,0,P.sink)
-  s.highWater=Math.max(s.heat,s.highWater)
-  s.exposure=clamp(s.exposure+postures[s.posture].exposure-E.coolExposure,0,100)
-  s.mass=Math.max(dryMass(s),s.mass-current.flow*E.tick)
-  if(s.mass===dryMass(s)&&s.posture!=='EMCON'){
-    s.posture='EMCON'
-    s.settings.standing=false
-    note(s,'Drive','Propellant exhausted. Coasting.')
+  s.load = draw - current.cooling
+  s.heat = clamp(s.heat + s.load * E.tick, 0, P.sink)
+  s.highWater = Math.max(s.heat, s.highWater)
+  s.exposure = clamp(s.exposure + postures[s.posture].exposure - E.coolExposure, 0, 100)
+  s.mass = Math.max(dryMass(s), s.mass - current.flow * E.tick)
+  if (s.mass === dryMass(s) && s.posture !== 'EMCON') {
+    s.posture = 'EMCON'
+    s.settings.standing = false
+    note(s, 'Drive', 'Propellant exhausted. Coasting.')
   }
-  if(!s.locked&&s.heat>=P.sink){
-    s.locked=true;s.jobs=[];s.settings.standing=false
-    note(s,'Thermal','Sink saturated. Stations suspended until 70%.')
+  if (!s.locked && s.heat >= P.sink) {
+    s.locked = true
+    s.jobs = []
+    s.settings.standing = false
+    note(s, 'Thermal', 'Sink saturated. Stations suspended until 70%.')
   }
-  if(s.locked&&s.heat<P.sink*E.safeTemperature){
-    s.locked=false;note(s,'Thermal','Stations restored.')
+  if (s.locked && s.heat < P.sink * E.safeTemperature) {
+    s.locked = false
+    note(s, 'Thermal', 'Stations restored.')
   }
 }
-export const dryMass=(s:Frame)=>P.dry-(P.ventMass-s.litres)
-function manager(s:Sim){
-  if(!s.settings.manager||s.locked||s.t<E.scanEvery||s.t%E.scanEvery!==0)return
-  const queue=s.tracks.filter(t=>!t.manual && t.grade===-1 && !t.cover && !s.jobs.some(j=>j.id===t.id))
-  const priority=(t:Track)=> (t.group?150:0)+100-confidence(t)+(s.t-t.born)/100-t.readings.length*20
-  queue.sort((a,b)=>priority(b)-priority(a)||a.due-b.due)
-  const t=queue[0]
-  if(t)task(s,t,t.group||!t.range||t.readings.length%2?'profile':'spectrum',true)
+export const dryMass = (s: Frame) => P.dry - (P.ventMass - s.litres)
+function manager(s: Sim) {
+  if (!s.settings.manager || s.locked || s.t < E.scanEvery || s.t % E.scanEvery !== 0) return
+  const queue = s.tracks.filter(
+    (t) => !t.manual && t.grade === -1 && !t.cover && !s.jobs.some((j) => j.id === t.id),
+  )
+  const priority = (t: Track) =>
+    (t.group ? 150 : 0) + 100 - confidence(t) + (s.t - t.born) / 100 - t.readings.length * 20
+  queue.sort((a, b) => priority(b) - priority(a) || a.due - b.due)
+  const t = queue[0]
+  if (t) task(s, t, t.group || !t.range || t.readings.length % 2 ? 'profile' : 'spectrum', true)
 }
 
-
-function step(s:Sim){
-  s.t+=E.tick
+function step(s: Sim) {
+  s.t += E.tick
   integrate(s)
-  if(s.t<E.duration&&s.t%E.waveInterval===0){adapt(s);nextWave(s)}
-  for(const j of s.jobs){
-    if(j.due>s.t)continue
-    if(j.key==='pulse'){
-      for(const t of [...s.tracks])read(s,t,'pulse')
-      note(s,'Analysis','Wide pulse complete. Plot revised.')
-    }else{
-      const t=s.tracks.find(t=>t.id===j.id)
-      if(!t)continue
-      if(j.key in tasks)read(s,t,j.key as Task,j.crew)
-      else t.cover=j.key
+  if (s.t < E.duration && s.t % E.waveInterval === 0) {
+    adapt(s)
+    nextWave(s)
+  }
+  for (const j of s.jobs) {
+    if (j.due > s.t) continue
+    if (j.key === 'pulse') {
+      for (const t of [...s.tracks]) read(s, t, 'pulse')
+      note(s, 'Analysis', 'Wide pulse complete. Plot revised.')
+    } else {
+      const t = s.tracks.find((t) => t.id === j.id)
+      if (!t) continue
+      if (j.key in tasks) read(s, t, j.key as Task, j.crew)
+      else t.cover = j.key
     }
   }
-  s.jobs=s.jobs.filter(j=>j.due>s.t)
+  s.jobs = s.jobs.filter((j) => j.due > s.t)
   manager(s)
   guard(s)
-  for(const t of s.tracks){
-    if(t.range)t.range=Math.round(t.initial*(1-(1-E.rangeFloor)*(s.t-t.born)/(t.due-t.born)))
-    if(t.group&&s.t-t.born>=E.split)split(s,t)
-    if(s.t>=t.due){
-      resolve(s,t)
+  for (const t of s.tracks) {
+    if (t.range)
+      t.range = Math.round(t.initial * (1 - ((1 - E.rangeFloor) * (s.t - t.born)) / (t.due - t.born)))
+    if (t.group && s.t - t.born >= E.split) split(s, t)
+    if (s.t >= t.due) {
+      resolve(s, t)
       s.archive.push(t)
     }
   }
-  if(s.tracks.some(t=>t.due<=s.t))s.tracks=s.tracks.filter(t=>t.due>s.t)
-  if(!s.hull)s.end='Parcae lost'
-  else if(s.t===E.duration)s.end='Watch complete'
+  if (s.tracks.some((t) => t.due <= s.t)) s.tracks = s.tracks.filter((t) => t.due > s.t)
+  if (!s.hull) s.end = 'Parcae lost'
+  else if (s.t === E.duration) s.end = 'Watch complete'
 }
-export function advance(s:Sim,seconds:number){
-  for(let i=0;i<seconds&&!s.end;i+=E.tick)step(s)
+export function advance(s: Sim, seconds: number) {
+  for (let i = 0; i < seconds && !s.end; i += E.tick) step(s)
 }
-export function frame(s:Sim):Frame{
-  const {truth,archive,...rest}=s
-  return s.end?{...rest,truth,archive}:{...rest,archive:[]}
+export function frame(s: Sim): Frame {
+  const { truth, archive, ...rest } = s
+  return s.end ? { ...rest, truth, archive } : { ...rest, archive: [] }
 }

@@ -1,9 +1,18 @@
 {
-  "compilerOptions":{
-    "target":"ES2022","module":"ESNext","moduleResolution":"bundler",
-    "lib":["ES2023","DOM","DOM.Iterable"],"strict":true,"skipLibCheck":true,
-    "allowImportingTsExtensions":true,"resolveJsonModule":true,
-    "types":["vite/client","node"],"noEmit":true,"erasableSyntaxOnly":true
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUnusedParameters": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "types": ["vite/client", "node"],
+    "noEmit": true,
+    "erasableSyntaxOnly": true
   },
-  "include":["src","tests"]
+  "include": ["src", "tests"]
 }

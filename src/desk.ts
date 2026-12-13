@@ -22,7 +22,7 @@ const formats = Array.from(
   { length: 6 },
   (_, i) => new Intl.NumberFormat('en-US', { maximumFractionDigits: i, minimumFractionDigits: i }),
 )
-const fmt = (n: number, i = 2) => formats[i].format(n)
+const fmt = (n: number, i = 2) => formats[i].format(Math.abs(n) < 0.5 * 10 ** -i ? 0 : n)
 const signed = (n: number, i = 1) => (n > 0 ? '+' : '') + fmt(n, i)
 const control = () =>
   `<div class="deskButtons">${Object.keys(postures)
@@ -105,7 +105,6 @@ function renderFlight(s: Frame) {
   const f = s.world,
     d = drive(s.posture, s.mass),
     arc = conic(f.ship)
-  map!.draw(f, arc)
   put(
     'mapKey',
     `<span>━ Flown</span><span>┄ Free coast</span><span>□ Port</span><span>▪ Traffic</span><span>· ${s.config.debris} bodies</span>`,
@@ -214,6 +213,8 @@ function renderFlight(s: Frame) {
           act('transfer', f.transfer ? 'Stop transfer' : 'Receive H₂') +
           `<small>300 kg/s · ${fmt(f.delivered / 1000, 1)} t received</small>`,
   )
+  // Measure the chart after the traffic tables and history have taken their space.
+  map!.draw(f, arc)
 }
 
 function renderPlant(s: Frame) {
@@ -354,22 +355,21 @@ function trends(s: Frame, traces: Trace[]) {
     'trends',
     traces
       .map(([k, title, unit]) => {
-        const data = readings.map((a) => a.aux[k]),
+        const absolutePeak = Math.max(...readings.map((a) => Math.abs(a.aux[k])))
+        const decimals = k === 'flux' ? 2 : absolutePeak > 1000 ? 0 : absolutePeak > 10 ? 1 : 2
+        const data = readings.map((a) => Number(a.aux[k].toFixed(decimals))),
           low = Math.min(...data),
           high = Math.max(...data)
         const path = data.map(
           (v, i) =>
             `${180 - (s.t - readings[i].t) * 0.1},${low === high ? 14 : 26 - (24 * (v - low)) / (high - low)}`,
         )
-        const decimals = high > 1000 ? 0 : high > 10 ? 1 : 2
         return `<div><span>${title} · ${unit}<strong>${fmt(data.at(-1)!, decimals)}</strong></span><svg viewBox="0 0 182 28" preserveAspectRatio="none"><line x1="0" x2="180" y1="14" y2="14"/><polyline points="${path.join(' ')}"/><circle r="1.8" cx="180" cy="${path.at(-1)!.split(',')[1]}"/></svg><span>${fmt(high, decimals)}<br>${fmt(low, decimals)}</span></div>`
       })
       .join(''),
   )
 }
 export function renderDesk(s: Frame) {
-  if (map) renderFlight(s)
-  else renderPlant(s)
   trends(s, map ? flightTraces : plantTraces)
   for (const b of el('desk').querySelectorAll('[data-a^="posture-"]'))
     b.classList.toggle('selected', b.getAttribute('data-a') === 'posture-' + s.posture)
@@ -395,6 +395,8 @@ export function renderDesk(s: Frame) {
       .map((e) => `<div><span>${time(e.time)}</span> ${e.text}</div>`)
       .join(''),
   )
+  if (map) renderFlight(s)
+  else renderPlant(s)
 }
 export function slewTarget() {
   return [0, 1, 2].map((i) => +(el('target' + i) as HTMLInputElement).value) as Vec

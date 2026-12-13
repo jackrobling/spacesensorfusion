@@ -41,11 +41,13 @@ function random(s: Sim) {
 function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: Card, index: number) {
   const id = s.id++
   s.truth[id] = kind
-  const initial = range || Math.round(40000 + random(s) * 20000)
+  const orbit = orbitFor(s.world, id, range || Math.round(40000 + random(s) * 20000), bearing, elevation)
+  const initial = Math.round(norm(sub(orbit.p, s.world.ship.p)) / 1000)
+  if (range) range = initial
   const t: Track = {
     id,
     initial,
-    orbit: orbitFor(s.world, id, initial, bearing, elevation),
+    orbit,
     trail: range ? [[bearing, elevation, range]] : [],
     range,
     bearing,

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { advance, order, start, frame } from '../src/sim/core.ts'
 import { defaults } from '../src/sim/scenario.ts'
-import { angles, mu, norm, quaternion, radius, sub, sunlight } from '../src/sim/flight.ts'
+import { angles, mu, norm, orbitFor, quaternion, radius, sub, sunlight } from '../src/sim/flight.ts'
 import { deltaV } from '../src/sim/physics.ts'
 import { physical as P } from '../src/sim/data.ts'
 
@@ -59,4 +59,21 @@ test('geometric ranges do not follow deadlines or disclose unranged coordinates'
   advance(b, 250)
   assert.equal(a.tracks[0].range, b.tracks[0].range)
   assert.ok(a.tracks[0].trail.length > 1)
+})
+
+test('a custom opening altitude cannot spawn a record inside the planet', () => {
+  const { world } = start()
+  const o = orbitFor(world, 107, 11000, 0, 0)
+  assert.ok(norm(o.p) > radius)
+  assert.ok(o.v.every(Number.isFinite))
+})
+test('a partial final burn gives the exact impulse without over-drawing propellant', () => {
+  const s = start()
+  s.mass = P.dry + 2
+  advance(s, 1)
+  assert.ok(s.world.burn > 0 && s.world.burn < 1)
+  assert.equal(s.mass, P.dry)
+  assert.equal(s.posture, 'EMCON')
+  assert.equal(s.world.dv, deltaV(5000, P.dry + 2, P.dry))
+  assert.ok(Math.abs(s.plant.hydrogen - (2 * P.hydrogen) / 1e6) < 1e-10)
 })

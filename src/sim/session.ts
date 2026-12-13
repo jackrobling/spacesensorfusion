@@ -41,7 +41,8 @@ function parse(a: Order): Order {
       }
     case 'coolant':
     case 'radiator':
-      return { type, value: integer(a.value, 0, 100) }
+      valid([0, 25, 50, 75, 100].includes(a.value) || (a.type === 'radiator' && a.value === 15))
+      return { type, value: a.value }
     case 'isolate':
     case 'repair':
     case 'dock':

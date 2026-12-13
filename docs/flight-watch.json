@@ -1,0 +1,78 @@
+{
+  "format": "parcae-watch/1",
+  "config": {
+    "seed": 22230712,
+    "altitude": 4629,
+    "propellant": 468,
+    "heat": 28,
+    "debris": 680,
+    "traffic": 8,
+    "yaw": 0,
+    "pitch": 0,
+    "roll": 0,
+    "plant": 160,
+    "faultAt": 1440,
+    "fault": 4
+  },
+  "stress": false,
+  "at": 1610,
+  "orders": [
+    {
+      "at": 0,
+      "command": {
+        "type": "attitude",
+        "target": [
+          65,
+          18,
+          -15
+        ]
+      }
+    },
+    {
+      "at": 240,
+      "command": {
+        "type": "posture",
+        "value": "Cruise"
+      }
+    },
+    {
+      "at": 704,
+      "command": {
+        "type": "posture",
+        "value": "Combat"
+      }
+    },
+    {
+      "at": 1060,
+      "command": {
+        "type": "radiator",
+        "value": 75
+      }
+    },
+    {
+      "at": 1260,
+      "command": {
+        "type": "radiator",
+        "value": 0
+      }
+    },
+    {
+      "at": 1460,
+      "command": {
+        "type": "repair",
+        "index": 4
+      }
+    },
+    {
+      "at": 1550,
+      "command": {
+        "type": "attitude",
+        "target": [
+          -28,
+          6,
+          0
+        ]
+      }
+    }
+  ]
+}

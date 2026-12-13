@@ -196,6 +196,15 @@ export function relative(delta: Vec) {
 export function orbitFor(f: World, id: number, range: number, az: number, el: number): Orbit {
   const p = heading(az, el, range * 1000)
   for (let i = 0; i < 3; i++) p[i] += f.ship.p[i]
+  // A custom altitude can place a deck entry below the surface. Retain its
+  // azimuth and elevation, moving the opening point beyond the far limb.
+  const minimum = radius + 1.5e6
+  if (norm(p) < minimum) {
+    const unit = heading(az, el, 1)
+    const along = p[0] * unit[0] + p[1] * unit[1] + p[2] * unit[2]
+    const extra = Math.sqrt(along * along + minimum * minimum - norm(p) ** 2) - along
+    for (let i = 0; i < 3; i++) p[i] += unit[i] * extra
+  }
   const speed = Math.sqrt(mu / norm(p)),
     d = Math.max(1, Math.hypot(p[0], p[2]))
   return { p, v: [(p[2] * speed) / d, Math.sin(id) * speed * 0.12, (-p[0] * speed) / d] }

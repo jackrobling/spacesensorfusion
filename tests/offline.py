@@ -181,6 +181,10 @@ with sync_playwright() as pw:
     page.wait_for_selector("dialog",state="hidden")
     press("flight")
     assert "Dione" in page.locator("#ports").inner_text()
+    assert page.locator("#orbitMap").evaluate("""n =>
+        Math.abs(n.width/n.clientWidth-n.height/n.clientHeight) < 0.01
+        && n.getContext("2d").getImageData(0,0,n.width,n.height).data.some(v => v)
+    """)
     press("dock-0")
     page.wait_for_selector("[data-a=transfer]")
     press("transfer")
@@ -279,6 +283,7 @@ with sync_playwright() as pw:
     press("menu")
     press("restart")
     press("again")
+    page.wait_for_selector("dialog",state="hidden")
     page.wait_for_function('document.getElementById("timer").textContent === "00:00:00"')
     if options.full:
         page.set_viewport_size({"width":1280, "height":720})
@@ -291,6 +296,7 @@ with sync_playwright() as pw:
         if options.capture:
             page.screenshot(path=options.capture.with_name("debrief.png"))
         press("again")
+        page.wait_for_selector("dialog",state="hidden")
         page.wait_for_selector("#range")
     assert not errors, errors
     assert not external, external

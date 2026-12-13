@@ -111,6 +111,7 @@ function game() {
     speed = rate
     s = state
     if (message) {
+      if (page === 'settings' && replay !== null) open('settings', true)
       if (page === 'files') txt('fileStatus', message)
       else toast(message)
     }
@@ -141,6 +142,9 @@ function game() {
     if (!back && key !== page && page) pages.push(page)
     page = key
     modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '', replay, count)
+    if (replay !== null && key === 'settings') {
+      for (const n of modal.querySelectorAll<HTMLInputElement>('[data-setting]')) n.disabled = true
+    }
     if (!modal.open) modal.showModal()
     modal.scrollTop = 0
   }

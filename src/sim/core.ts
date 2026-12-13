@@ -1,3 +1,4 @@
+import { plant, maintenance, dispatch, operate, service, damage } from './plant.ts'
 import { defaults, type Scenario } from './scenario.ts'
 import { fly, orbitFor, universe, updateTrack, norm, sub } from './flight.ts'
 import { cover, resolve, adapt, guard } from './watch.ts'
@@ -76,6 +77,7 @@ export function start(seed = E.seed, stress = false, custom: Scenario = defaults
   const s: Sim = {
     config,
     world: universe(config),
+    plant: plant(),
     t: 0,
     seed,
     end: '',
@@ -233,6 +235,15 @@ export function order(s: Sim, a: Order): string {
   if (s.end) return 'Watch concluded.'
   const f = s.world
   switch (a.type) {
+    case 'isolate':
+    case 'repair':
+      return service(s, a.index, a.type === 'repair')
+    case 'coolant':
+      s.plant.flow = a.value
+      return ''
+    case 'radiator':
+      s.plant.override = a.value
+      return ''
     case 'attitude':
       f.target = [...a.target]
       note(s, 'Helm', 'Attitude ordered · ' + f.target.join(' / ') + '°.')
@@ -294,7 +305,6 @@ export function order(s: Sim, a: Order): string {
       if (a.value !== 'EMCON' && s.mass <= dryMass(s)) return 'Propellant exhausted.'
       s.posture = a.value
       if (s.posture === 'EMCON') coast(s)
-      s.load = power(s).net
       note(s, 'Bridge', 'Posture changed to ' + a.value + '.')
       return ''
     case 'vent':
@@ -338,7 +348,7 @@ function loads(s: Frame) {
 export function power(s: Frame) {
   const d = drive(s.posture, s.mass)
   const draw = Object.values(loads(s)).reduce((a, b) => a + b)
-  return { ...d, draw, net: draw - d.cooling }
+  return { ...d, draw, cooling: s.plant.hydrogen, net: s.load }
 }
 // Keep one half-hour of actual readings, independent of browser frame rate and time compression.
 export const samplePeriod = 30
@@ -367,19 +377,27 @@ function coast(s: Sim) {
   s.jobs = s.jobs.filter((j) => j.key in tasks && !tasks[j.key as Task].exposure)
 }
 function integrate(s: Sim) {
-  const current = drive(s.posture, s.mass)
-  const load = loads(s)
-  let draw = 0
-  for (const [k, v] of Object.entries(load)) {
-    s.spent[k] = (s.spent[k] || 0) + v * E.tick
-    draw += v
+  maintenance(s)
+  let budget = dispatch(s, power(s).draw)
+  if (budget.served < budget.request && (s.jobs.length || s.settings.standing)) {
+    s.jobs = []
+    s.settings.standing = false
+    s.plant.shed++
+    note(s, 'Power', 'Discretionary loads shed.')
+    budget = dispatch(s, power(s).draw)
   }
-  s.load = draw - current.cooling
-  s.heat = clamp(s.heat + s.load * E.tick, 0, P.sink)
-  s.highWater = Math.max(s.heat, s.highWater)
+  if (!budget.drive && s.posture !== 'EMCON') {
+    coast(s)
+    note(s, 'Drive', 'Drive offline. Coasting.')
+    budget = dispatch(s, power(s).draw)
+  }
+  for (const [k, v] of Object.entries(loads(s))) s.spent[k] = (s.spent[k] || 0) + v * budget.ratio
   s.exposure = clamp(s.exposure + postures[s.posture].exposure - E.coolExposure, 0, 100)
-  const field = fly(s, dryMass(s), 1, postures[s.posture].wings)
-  if (s.mass === dryMass(s) && s.posture !== 'EMCON') {
+  const dry = dryMass(s)
+  const field = fly(s, dry, budget.authority, s.plant.wings)
+  operate(s, budget, dry)
+  s.highWater = Math.max(s.heat, s.highWater)
+  if (s.mass === dry && s.posture !== 'EMCON') {
     coast(s)
     note(s, 'Drive', 'Propellant exhausted. Coasting.')
   }
@@ -434,7 +452,9 @@ function step(s: Sim) {
   for (const t of s.tracks) {
     if (t.group && s.t - t.born >= E.split) split(s, t)
     if (s.t >= t.due) {
+      const before = s.hits
       resolve(s, t)
+      if (s.hits > before) damage(s)
       s.archive.push(t)
     }
   }

@@ -1,9 +1,9 @@
+import { deployment } from './sim/plant.ts'
 import { engineering, updateInstruments } from './instruments.ts'
 import { icon as i, mark, colour, km, num, time, className } from './art.ts'
 import {
   exercises as E,
   ids,
-  postures,
   physical as P,
   tasks,
   pieces,
@@ -260,7 +260,12 @@ export function status(s: Frame) {
     [
       ['POSTURE', s.posture],
       ['NET HEAT', d.net.toFixed(1) + ' MW'],
-      ['RADIATORS', postures[s.posture].wings * 100 + '%'],
+      [
+        'RADIATORS',
+        Math.round(s.plant.wings * 100) +
+          '%' +
+          (s.plant.wings !== deployment(s) ? ' → ' + Math.round(100 * deployment(s)) + '%' : ''),
+      ],
       ['PROPELLANT', num((s.mass - dryMass(s)) / 1000) + ' t'],
     ]
       .map(([k, v]) => '<div>' + k + '<b>' + v + '</b></div>')
@@ -269,8 +274,15 @@ export function status(s: Frame) {
   const heat = (100 * s.heat) / P.sink
   txt('sink', 'Sink ' + Math.round(heat) + '% · Peak ' + Math.round((s.highWater / P.sink) * 100) + '%')
   el('sink').classList.toggle('urgent', heat >= 80)
-  el('warning').hidden = !s.locked && heat < 80
-  txt('warning', s.locked ? 'THERMAL LOCK  /  COOL OR VENT' : 'HIGH SINK LOAD  /  ' + Math.round(heat) + '%')
+  el('warning').hidden = !s.plant.brownout && !s.locked && heat < 80
+  txt(
+    'warning',
+    s.plant.brownout
+      ? 'BROWNOUT  /  CHECK PLANT'
+      : s.locked
+        ? 'THERMAL LOCK  /  COOL OR VENT'
+        : 'HIGH SINK LOAD  /  ' + Math.round(heat) + '%',
+  )
 }
 
 export function detail(s: Frame, t: Track | undefined) {

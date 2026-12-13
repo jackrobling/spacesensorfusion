@@ -1,3 +1,4 @@
+import type { Plant } from './plant.ts'
 import type { World, Orbit, Vec } from './flight.ts'
 import type { Scenario } from './scenario.ts'
 import {
@@ -38,6 +39,8 @@ export type Notice = { time: number; channel: string; text: string }
 export type Order =
   | { type: 'attitude'; target: Vec }
   | { type: 'dock'; index: number }
+  | { type: 'isolate' | 'repair'; index: number }
+  | { type: 'coolant' | 'radiator'; value: number }
   | { type: 'transfer' }
   | { type: 'posture'; value: Posture }
   | { type: 'settings'; value: Partial<Settings> }
@@ -57,6 +60,7 @@ export type Sample = {
   net: number
 }
 export type Sim = {
+  plant: Plant
   world: World
   config: Scenario
   samples: Sample[]

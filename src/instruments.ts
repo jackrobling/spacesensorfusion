@@ -9,9 +9,9 @@ const channels: [Field, string, string][] = [
   ['heatGJ', 'Sink', 'GJ'],
   ['exposure', 'Exposure', 'pts'],
   ['propellant', 'Propellant', 't'],
-  ['draw', 'Load', 'MW'],
-  ['cooling', 'Cooling', 'MW'],
-  ['net', 'Net heat', 'MW'],
+  ['draw', 'Demand', 'MW'],
+  ['cooling', 'H₂ cooling', 'MW'],
+  ['net', 'Jacket Δ', 'MW'],
 ]
 const modes = Object.keys(postures) as Posture[]
 const signed = (v: number, digits = 1) => (v > 0 ? '+' : '') + v.toFixed(digits)
@@ -29,9 +29,9 @@ export function engineering() {
     <span></span><span></span></div>`,
     )
     .join('')}
-  <div class="heading" title="Posture at current mass, excluding station loads">Drive baseline <small id="mass"></small><select id="posture" aria-label="Ship posture">${modes.map((k) => '<option>' + k + '</option>').join('')}</select></div>
-  <div class="mode captions"><span>Posture</span><span>Accel g</span><span>kg/s</span><span>Rad %</span><span>Load MW</span><span>Net MW</span></div>
-  ${modes.map((k) => `<button data-a="posture-${k}" class="mode" title="Set ${k} posture · values at current mass, excluding station loads"><span>${k}</span><span></span><span></span><span>${postures[k].wings * 100}</span><span>${postures[k].load}</span><span></span></button>`).join('')}`
+  <div class="heading" title="Posture at current mass, hotel minus rated H₂ cooling only">Drive baseline <small id="mass"></small><select id="posture" aria-label="Ship posture">${modes.map((k) => '<option>' + k + '</option>').join('')}</select></div>
+  <div class="mode captions"><span>Posture</span><span>Accel g</span><span>kg/s</span><span>Rad %</span><span>Load MW</span><span>Δ MW</span></div>
+  ${modes.map((k) => `<button data-a="posture-${k}" class="mode" title="Set ${k} posture · values at current mass, hotel minus rated H₂ cooling only"><span>${k}</span><span></span><span></span><span>${postures[k].wings * 100}</span><span>${postures[k].load}</span><span></span></button>`).join('')}`
 }
 function value(n: Element, v: string) {
   if (n.textContent !== v) n.textContent = v

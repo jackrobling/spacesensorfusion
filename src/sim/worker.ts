@@ -6,17 +6,17 @@ export type Command =
   | { type: 'speed'; value: number }
   | { type: 'play'; value: boolean }
   | { type: 'reset'; stress?: boolean }
-export type Packet = { state: Frame; playing: boolean; speed: number; message: string }
+export type Packet = { state: Frame; playing: boolean; speed: number; message: string; tick: boolean }
 
 let s = start(),
   playing = false,
   speed = E.speed,
   fraction = 0,
   clock = performance.now()
-function post(message = '') {
+function post(message = '', tick = false) {
   if (s.end) playing = false
   s.load = power(s).net
-  self.postMessage({ state: frame(s), playing, speed, message } satisfies Packet)
+  self.postMessage({ state: frame(s), playing, speed, message, tick } satisfies Packet)
 }
 function update() {
   const now = performance.now()
@@ -26,7 +26,7 @@ function update() {
     fraction -= ticks
     if (ticks > 0) {
       advance(s, ticks)
-      post()
+      post('', true)
     }
   }
   clock = now

@@ -77,3 +77,60 @@ test('engineering readings are bounded, sampled in simulation time and restart c
   assert.equal(last.net, last.draw - last.cooling)
   assert.equal(start().samples.length, 1)
 })
+
+test('releasing a manual mark immediately respects the current automatic ID settings', () => {
+  const s = start()
+  const t = s.tracks[1]
+  const assign = (value: number) => order(s, { type: 'class', id: t.id, value })
+  assign(3)
+  assign(-1)
+  assert.equal(t.assigned, 0)
+  assign(3)
+  order(s, { type: 'settings', value: { threshold: 95 } })
+  assert.equal(t.assigned, 3)
+  assign(-1)
+  assert.equal(t.assigned, -1)
+  order(s, { type: 'settings', value: { threshold: 80, autoId: false } })
+  assign(2)
+  assign(-1)
+  assert.equal(t.assigned, -1)
+})
+
+test('automatic coasting stops the same station jobs as manual coasting', () => {
+  const s = start()
+  s.mass = physical.dry + 1
+  order(s, { type: 'task', key: 'echo', id: 104 })
+  order(s, { type: 'task', key: 'profile', id: 105 })
+  advance(s, 1)
+  assert.equal(s.posture, 'EMCON')
+  assert.deepEqual(
+    s.jobs.map((j) => j.key),
+    ['profile'],
+  )
+})
+
+test('a split opens child records at the split time without restarting their motion', () => {
+  const s = start()
+  order(s, { type: 'settings', value: { manager: false } })
+  advance(s, 2700)
+  const group = s.tracks.find((t) => t.group)!
+  const nextId = s.id
+  order(s, { type: 'task', key: 'profile', id: group.id })
+  advance(s, 65)
+  const child = s.tracks.find((t) => t.id === nextId)!
+  assert.equal(child.opened, 2765)
+  assert.equal(child.born, group.born)
+  assert.ok(child.range < child.initial)
+})
+
+test('a plot-wide job stays independent of the selected record and can be cancelled', () => {
+  const s = start()
+  order(s, { type: 'settings', value: { manager: false } })
+  advance(s, s.tracks[0].due - 1)
+  order(s, { type: 'task', key: 'pulse', id: s.tracks[0].id })
+  advance(s, 2)
+  assert.equal(s.jobs.length, 1)
+  assert.equal(s.jobs[0].id, null)
+  order(s, { type: 'stop', key: 'pulse' })
+  assert.equal(s.jobs.length, 0)
+})

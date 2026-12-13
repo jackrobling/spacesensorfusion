@@ -29,6 +29,7 @@ export const layers = {
   shells: 'Range shells',
 }
 
+const initialPose = () => ({ yaw: 0, pitch: 34, zoom: 1, pan: { x: 0, y: 0 } })
 export class Plot {
   host: HTMLElement
   field = document.createElement('canvas')
@@ -44,10 +45,11 @@ export class Plot {
   r = 0
   cx = 0
   cy = 0
-  yaw = 0
-  pitch = 34
-  zoom = 1
-  pan = { x: 0, y: 0 }
+  private volumePose = initialPose()
+  private planPose = initialPose()
+  private get pose() {
+    return this.flat ? this.planPose : this.volumePose
+  }
   pick: (n: number) => void = () => {}
   onView = () => {}
   selected = 104
@@ -108,17 +110,27 @@ export class Plot {
     this.change()
   }
   readout() {
-    const mag = (this.ship ? this.shipZoom : this.zoom).toFixed(2) + '×'
-    if (this.w < 405) return mag
-    if (this.ship) return 'C72   /   ' + mag
-    if (this.flat) return 'SLANT RANGE  /  ' + mag
-    return 'AZ ' + n3((360 - (this.yaw % 360)) % 360) + '°  EL ' + Math.round(this.pitch) + '°  ' + mag
+    const mag = (this.ship ? this.shipZoom : this.pose.zoom).toFixed(2) + '×'
+    const help = this.flat && !this.ship ? 'Drag to pan' : 'Drag to orbit'
+    if (this.w < 405) return this.w >= 355 ? help : mag
+    const hint = this.w >= 525 ? help + '  /  ' : ''
+    if (this.ship) return hint + 'C72   /   ' + mag
+    if (this.flat) return hint + 'SLANT RANGE  /  ' + mag
+    return (
+      hint +
+      'AZ ' +
+      n3((360 - (this.pose.yaw % 360)) % 360) +
+      '°  EL ' +
+      Math.round(this.pose.pitch) +
+      '°  ' +
+      mag
+    )
   }
   change() {
-    this.r = Math.min(this.w * 0.425, this.h * (this.flat ? 0.427 : 0.524)) * this.zoom
-    this.cx = this.w * 0.5 + this.pan.x
-    this.cy = this.h * (this.flat ? 0.491 : 0.538) + this.pan.y
-    this.camera.position.copy(orientation(180 - this.yaw, this.flat ? 89.99 : this.pitch, 6))
+    this.r = Math.min(this.w * 0.425, this.h * (this.flat ? 0.427 : 0.524)) * this.pose.zoom
+    this.cx = this.w * 0.5 + this.pose.pan.x
+    this.cy = this.h * (this.flat ? 0.491 : 0.538) + this.pose.pan.y
+    this.camera.position.copy(orientation(180 - this.pose.yaw, this.flat ? 89.99 : this.pose.pitch, 6))
     this.camera.lookAt(0, 0, 0)
     this.camera.updateMatrixWorld()
     this.dirty = this.needsBase = true
@@ -155,6 +167,8 @@ export class Plot {
       return nearest
     }
     canvas.onpointerdown = (e) => {
+      if (e.button !== 0 && e.button !== 2) return
+      this.hover = 0
       canvas.setPointerCapture(e.pointerId)
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       drag = pointers.size > 1 ? 100 : 0
@@ -184,22 +198,22 @@ export class Plot {
           this.shipPitch = clamp(this.shipPitch + dy * 0.4, -80, 80)
         }
       } else if (dist || e.shiftKey || e.buttons === 2 || this.flat) {
-        this.pan.x = clamp(this.pan.x + dx / (dist ? 2 : 1), -2 * this.r, 2 * this.r)
-        this.pan.y = clamp(this.pan.y + dy / (dist ? 2 : 1), -2 * this.r, 2 * this.r)
+        this.pose.pan.x = clamp(this.pose.pan.x + dx / (dist ? 2 : 1), -2 * this.r, 2 * this.r)
+        this.pose.pan.y = clamp(this.pose.pan.y + dy / (dist ? 2 : 1), -2 * this.r, 2 * this.r)
       } else {
-        this.yaw += dx * 0.4
-        this.pitch = clamp(this.pitch + dy * 0.3, -80, 88)
+        this.pose.yaw += dx * 0.4
+        this.pose.pitch = clamp(this.pose.pitch + dy * 0.3, -80, 88)
       }
       this.change()
     }
     canvas.onpointerup = (e) => {
-      if (!this.ship && drag < 6 && pointers.size === 1) {
+      if (!this.ship && e.button === 0 && drag < 6 && pointers.size === 1) {
         const t = hit(e)
         if (t) this.pick(t.id)
       }
       pointers.delete(e.pointerId)
     }
-    canvas.onpointercancel = (e) => pointers.delete(e.pointerId)
+    canvas.onpointercancel = canvas.onlostpointercapture = (e) => pointers.delete(e.pointerId)
     canvas.onpointerleave = () => {
       this.hover = 0
       this.dirty = true
@@ -212,14 +226,18 @@ export class Plot {
   }
   magnify(f: number) {
     if (this.ship) this.shipZoom = clamp(this.shipZoom * f, 0.52, 2.2)
-    else this.zoom = clamp(this.zoom * f, 0.38, 6)
+    else this.pose.zoom = clamp(this.pose.zoom * f, 0.38, 6)
     this.change()
   }
-  reset() {
-    this.yaw = this.pan.x = this.pan.y = this.shipYaw = 0
-    this.pitch = 34
-    this.shipPitch = 24
-    this.zoom = this.shipZoom = 1
+  reset(all = false) {
+    if (all || this.ship) {
+      this.shipYaw = 0
+      this.shipPitch = 24
+      this.shipZoom = 1
+    }
+    if (all || (!this.ship && this.flat)) this.planPose = initialPose()
+    if (all || (!this.ship && !this.flat)) this.volumePose = initialPose()
+    this.hover = 0
     this.change()
   }
   rotate(dx: number, dy: number) {
@@ -227,11 +245,11 @@ export class Plot {
       this.shipYaw += dx
       this.shipPitch = clamp(this.shipPitch + dy, -80, 80)
     } else if (this.flat) {
-      this.pan.x += dx * 3
-      this.pan.y += dy * 3
+      this.pose.pan.x += dx * 3
+      this.pose.pan.y += dy * 3
     } else {
-      this.yaw += dx
-      this.pitch = clamp(this.pitch + dy, -80, 88)
+      this.pose.yaw += dx
+      this.pose.pitch = clamp(this.pose.pitch + dy, -80, 88)
     }
     this.change()
   }
@@ -312,7 +330,7 @@ export class Plot {
       }
       if (this.settings.cones) this.cone(c, p, 70, '#f2bd55')
     }
-    const tilt = this.flat ? 1 : Math.sin(this.pitch * D)
+    const tilt = this.flat ? 1 : Math.sin(this.pose.pitch * D)
     const sy = Math.abs(tilt)
     if (this.settings.grid) {
       // Each ring represents a labelled slant range on the reference plane.
@@ -332,7 +350,7 @@ export class Plot {
         c.ellipse(x, y, r * k, r * k * sy, 0, 0, TAU)
         c.stroke()
         if ([5000, 10000, 20000, 40000, 60000].includes(level) && r > 148 && sy > 0.21) {
-          const p = this.point(160 - this.yaw, 0, k)
+          const p = this.point(160 - this.pose.yaw, 0, k)
           this.ticks.push({ p, text: level / 1000 + 'k', color: '#91aeba' })
         }
         if (this.settings.shells && level !== 20000 && level !== 90000) {
@@ -382,8 +400,9 @@ export class Plot {
     const { cx: x, cy: y, r } = this
     const occupied: Rect[] = [[x - 22, y - 13, x + 22, y + 29]]
     this.marks = []
-    if (s.t - s.pulse < 110) {
-      const t = (s.t - s.pulse) / 110
+    const pulse = s.jobs.find((j) => j.key === 'pulse')
+    if (pulse) {
+      const t = (s.t - pulse.start) / (pulse.due - pulse.start)
       c.strokeStyle =
         '#62deff' +
         Math.floor(180 * (1 - t))
@@ -491,7 +510,9 @@ export class Plot {
         c.lineDashOffset = 0
       }
     }
-    for (const { t, p } of visible) {
+    // Draw the selected symbol last so that it stays visible when projections overlap.
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const { t, p } = visible[i]
       const extra = ranks(t) < 2
       const size = extra ? 19 : dense ? 10 : 16
       if (extra) {
@@ -512,6 +533,10 @@ export class Plot {
         c.strokeStyle = '#7ac6ba'
         circle(c, p, size * 0.76)
       }
+    }
+    // Allocate label space in the opposite order, starting with the selection.
+    for (const { t, p } of visible) {
+      const extra = ranks(t) < 2
       if (!extra && (dense || !this.settings.names)) continue
       const compact = this.w < 450 && !extra
       const first = name(t) + (t.group ? ' +' : '') + (compact ? '' : ' ' + confidence(t) + '%')

@@ -389,10 +389,13 @@ aside {
   padding-left: 5px;
 }
 #list {
+  contain: layout paint;
+  overflow-anchor: none;
   flex: 1 1 0;
   overflow: auto;
 }
 .row {
+  contain: layout paint;
   height: clamp(23px, 3.48vh, 34px);
   border-bottom-color: #223038;
 }
@@ -930,6 +933,12 @@ dialog {
   #app:not(.details) #right,
   #app:not(.trackPanel) #left {
     display: none;
+  }
+  #app:is(.details, .trackPanel) #toast:not(:empty) {
+    position: fixed;
+    z-index: 5;
+    top: auto;
+    bottom: calc(var(--foot) + 8px);
   }
   #app:is(.details, .trackPanel) #veil {
     display: block !important;

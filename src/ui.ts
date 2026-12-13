@@ -127,7 +127,7 @@ const match = (t: Track, f: string) =>
   f === 'All' || (f === 'Hostile' ? [0, 1].includes(t.assigned) : f === (className[t.assigned] ?? 'Unknown'))
 const short = ['WS', 'RA', 'DC', 'CV']
 
-export function table(s: Frame, sel: number, sort: string, dir: number, filter: string) {
+export function register(s: Frame, sort: string, dir: number, filter: string) {
   const tracks = s.tracks.filter((t) => match(t, filter))
   const val = (t: Track) => {
     switch (sort) {
@@ -149,7 +149,9 @@ export function table(s: Frame, sel: number, sort: string, dir: number, filter: 
         return t.id
     }
   }
-  tracks.sort((a, b) => (val(a) - val(b)) * dir || a.id - b.id)
+  return tracks.sort((a, b) => (val(a) - val(b)) * dir || a.id - b.id)
+}
+export function table(s: Frame, tracks: Track[], sel: number, sort: string, dir: number, filter: string) {
   txt('count', String(tracks.length))
   txt(
     'census',
@@ -184,28 +186,22 @@ export function table(s: Frame, sel: number, sort: string, dir: number, filter: 
   const signature = tracks.map((t) => t.id).join(',')
   if (list.dataset.order !== signature) {
     list.dataset.order = signature
-    put(
-      'list',
-      tracks
-        .map((t) =>
-          act(
-            'pick-' + t.id,
-            `<span id="n${t.id}"></span><span id="a${t.id}"></span>
-    <span>${bearing(t.bearing)}</span><span>${elevation(t.elevation)}</span><span id="r${t.id}"></span>
-    <span id="q${t.id}"></span><span class="weights" id="w${t.id}"></span><span id="c${t.id}"></span><span id="d${t.id}"></span>`,
-            '',
-            'row',
-          ),
-        )
-        .join('') || '<p class="empty">No matching tracks.</p>',
-    )
+    reconcileRows(list, tracks)
   }
   for (const t of tracks) {
     const id = t.id
-    const row = el('r' + id).parentElement!
+    const row = el('row' + id)
+    if (row.classList.contains('selected') !== (id === sel)) {
+      row.classList.toggle('selected', id === sel)
+      row.setAttribute('aria-pressed', String(id === sel))
+    }
+    txt('r' + id, t.range ? num(t.range) : 'BRG')
+    txt('d' + id, left(t.due - s.t))
+    el('d' + id).classList.toggle('urgent', t.due - s.t <= E.preparation)
+    const key = [t.assigned, t.manual, t.cover, t.group, t.readings.length, ...t.scores].join()
+    if (row.dataset.state === key) continue
+    row.dataset.state = key
     row.style.setProperty('--track', colour(t.assigned))
-    row.classList.toggle('selected', id === sel)
-    row.setAttribute('aria-pressed', String(id === sel))
     put('n' + id, mark(t.assigned, 14) + name(t))
     put(
       'a' + id,
@@ -216,19 +212,42 @@ export function table(s: Frame, sel: number, sort: string, dir: number, filter: 
       (t.group ? 'Group' : (className[t.assigned] ?? 'Unknown')) +
       (t.manual ? ' · Manual' : '') +
       (t.cover ? ' · ' + pieces[t.cover as Piece].label : '')
-    txt('r' + id, t.range ? num(t.range) : 'BRG')
     txt('q' + id, String(t.readings.length))
-    const w = el('w' + id)
     const pct = probabilities(t).map((v) => Math.round(v))
-    if (w.dataset.score !== pct.join()) {
-      w.dataset.score = pct.join()
-      w.title = ids.map((key, n) => key + ' ' + pct[n] + '%').join(' · ')
-      put('w' + id, pct.map((v, n) => `<b style="height:${v}%;background:${colour(n)}"></b>`).join(''))
-    }
-    txt('c' + id, String(confidence(t)))
-    txt('d' + id, left(t.due - s.t))
-    el('d' + id).classList.toggle('urgent', t.due - s.t <= E.preparation)
+    el('w' + id).title = ids.map((key, n) => key + ' ' + pct[n] + '%').join(' · ')
+    put('w' + id, pct.map((v, n) => `<b style="height:${v}%;background:${colour(n)}"></b>`).join(''))
+    txt('c' + id, String(Math.max(...pct)))
   }
+}
+
+// Range sorting can move just one or two tracks every tick. Keep the other
+// buttons intact, including keyboard focus and the cached class graphics.
+function reconcileRows(list: HTMLElement, tracks: Track[]) {
+  if (!tracks.length) {
+    list.innerHTML = '<p class="empty">No matching tracks.</p>'
+    return
+  }
+  const keep = new Set(tracks.map((t) => 'row' + t.id))
+  for (const row of Array.from(list.children)) if (!keep.has(row.id)) row.remove()
+  const active = document.activeElement
+  for (const [index, t] of tracks.entries()) {
+    const id = 'row' + t.id
+    let row = document.getElementById(id)
+    if (!row) {
+      row = document.createElement('button')
+      row.className = 'row'
+      row.id = id
+      row.dataset.a = 'pick-' + t.id
+      row.setAttribute('aria-pressed', 'false')
+      row.innerHTML = `<span id="n${t.id}"></span><span id="a${t.id}"></span>
+      <span>${bearing(t.bearing)}</span><span>${elevation(t.elevation)}</span><span id="r${t.id}"></span>
+      <span id="q${t.id}"></span><span class="weights" id="w${t.id}"></span><span id="c${t.id}"></span><span id="d${t.id}"></span>`
+    }
+    const at = list.children.item(index)
+    if (at !== row) list.insertBefore(row, at)
+  }
+  if (active instanceof HTMLButtonElement && list.contains(active) && active !== document.activeElement)
+    active.focus({ preventScroll: true })
 }
 
 export function status(s: Frame) {
@@ -256,7 +275,7 @@ export function detail(s: Frame, t: Track | undefined) {
   const parent = el('detail')
   const id = t?.id ?? -1
   const arrows = `<div class="arrows">${tool('prev', 'left', 'Previous track')}${tool('next', 'right', 'Next track')}${act('closePanels', i('x'), 'Close details', 'mobile')}</div>`
-  el('orders').hidden = !t
+  el('orders').hidden = !t && !s.jobs.length
   if (!t) {
     if (parent.dataset.id !== '-1')
       parent.innerHTML = `<div class="heading">Track record ${arrows}</div><p class="empty">Sector clear. Awaiting the next watch.</p>`
@@ -288,7 +307,7 @@ export function detail(s: Frame, t: Track | undefined) {
   txt('range', km(t.range))
   txt('bearing', bearing(t.bearing) + '°')
   txt('elev', elevation(t.elevation) + '°')
-  txt('opened', time(t.born))
+  txt('opened', time(t.opened))
   txt('due', time(t.due))
   txt('until', time(t.due - s.t))
   el('until').classList.toggle('urgent', t.due - s.t <= E.preparation)
@@ -330,15 +349,16 @@ export function detail(s: Frame, t: Track | undefined) {
 }
 
 export function orders(s: Frame, t: Track | undefined, sensors: boolean) {
-  if (!t) return
+  if (!t && !s.jobs.length) return
   txt('jobCount', s.jobs.length + ' active')
   const station = (key: Task | Piece) => {
     const data = key in tasks ? tasks[key as Task] : pieces[key as Piece]
     const job = s.jobs.find((j) => j.key === key)
     const seconds = data.time * (key === 'echo' && s.twists.includes('echo') ? 2 : 1)
     const hint = 'hint' in data ? data.hint : data.label
+    const scope = job?.id == null ? 'All' : 'T-' + job.id
     const status = job
-      ? `T-${job.id} <small></small> ${i('x', 11)}`
+      ? `${scope} <small></small> ${i('x', 11)}`
       : 'count' in data && data.count
         ? s.stock[key as Piece] + ' left'
         : 'Idle'
@@ -346,13 +366,15 @@ export function orders(s: Frame, t: Track | undefined, sensors: boolean) {
     return act(
       (job ? 'stop-' : sensors ? 'task-' : 'cover-') + key,
       `<span>${data.label}</span><span>${seconds || '—'}</span><span>${data.heat || '—'}</span><span>${data.exposure ? '+' + data.exposure : '—'}</span><span>${status}</span>`,
-      job ? 'Cancel ' + data.label + ' on T-' + job.id : hint,
+      job ? 'Cancel ' + data.label + ' on ' + scope : hint,
       'station ' + busy,
     )
   }
   const header =
     '<div class="station captions"><span>Station</span><span>Sec</span><span>MW</span><span title="Added exposure">Exp</span><span>State</span></div>'
   put('taskGrid', header + (Object.keys(sensors ? tasks : pieces) as (Task | Piece)[]).map(station).join(''))
+  for (const button of el('taskGrid').querySelectorAll<HTMLButtonElement>('button:not(.busy)'))
+    button.disabled = !t
   for (const job of s.jobs) {
     const counter = el('taskGrid').querySelector('[data-a=stop-' + job.key + '] small')
     if (counter) counter.textContent = job.due - s.t + 's'

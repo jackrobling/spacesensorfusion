@@ -1,4 +1,4 @@
-"""Run after npm run build with Python Playwright and its Chromium installed."""
+"""Run after npm run build with Python Playwright and the chosen browser installed."""
 import argparse
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,12 +6,16 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser()
 parser.add_argument("--full", action="store_true", help="Run an unattended watch at 300x")
 parser.add_argument("--software", action="store_true", help="Disable WebGL and test the CPU fallback")
+parser.add_argument("--firefox", action="store_true", help="Run in Firefox instead of Chromium")
 parser.add_argument("--capture", type=Path)
 options = parser.parse_args()
 url = (Path(__file__).resolve().parents[1] / "Picture-Compiler.html").as_uri()
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(args=["--disable-webgl"] if options.software else ["--enable-unsafe-swiftshader"])
+    if options.firefox:
+        browser = pw.firefox.launch(firefox_user_prefs={"webgl.disabled": options.software})
+    else:
+        browser = pw.chromium.launch(args=["--disable-webgl"] if options.software else ["--enable-unsafe-swiftshader"])
     page = browser.new_page(offline=True, viewport={"width": 1366, "height": 768})
     errors, external = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -21,14 +25,15 @@ with sync_playwright() as pw:
     page.set_default_timeout(10000)
 
     def press(action):
-        page.locator(f'button[data-a="{action}"]:visible').first.click()
+        root = page.locator("dialog") if page.locator("dialog").is_visible() else page
+        root.locator(f'button[data-a="{action}"]:visible').first.click()
 
     assert page.locator("#count").inner_text() == "10"
     assert page.locator("#status").inner_text() == "PAUSED"
     assert "UNKNOWN" in page.locator("#trackName").inner_text()
     if options.capture:
         page.wait_for_timeout(750)
-        page.screenshot(path=options.capture)
+        page.screenshot(path=options.capture, timeout=45000)
     assert page.locator("#list .row").count() == 10
     assert page.locator("#list .weights b").count() == 40
     assert page.locator(".channel svg").count() == 7
@@ -36,9 +41,71 @@ with sync_playwright() as pw:
     assert page.locator("#history .observation").count() == 1
     assert "00:00:00" in page.locator("#history").inner_text()
     assert page.locator("#meter-heatGJ polyline").get_attribute("points").count(" ") == 0
+    # The volume must orbit in both axes. Compare the actual plotted marks on return.
+    def drawn_marks():
+        return page.evaluate("""async () => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return document.querySelector('#viewport canvas:last-child').toDataURL()
+        }""")
+
+    page.evaluate("() => document.fonts.ready")
+    assert page.locator('#projection .on').inner_text().lower() == '3d'
+    view = page.locator("#viewReadout")
+    box = page.locator("#viewport").bounding_box()
+    x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+    opening = drawn_marks()
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x+95, y+60, steps=5)
+    page.mouse.up()
+    press("in")
+    pose = view.inner_text()
+    assert "AZ 322°" in pose and "EL 52°" in pose and "1.20×" in pose, pose
+    rotated = drawn_marks()
+    assert rotated != opening
+    if options.capture:
+        page.screenshot(path=options.capture.with_name("orbit.png"), timeout=45000)
+    press("2d")
+    assert "SLANT RANGE" in view.inner_text() and "1.00×" in view.inner_text()
+    press("out")
+    assert "0.83×" in view.inner_text()
+    press("3d")
+    assert view.inner_text() == pose
+    assert drawn_marks() == rotated
+    press("reset")
+    assert drawn_marks() == opening
+    # The register's filter and sort order also govern the keys and arrows.
     press("view-Unknown")
     assert page.locator("#list .row").count() == 5
+    press("next")
+    assert "T-106" in page.locator("#trackName").inner_text()
+    press("prev")
+    assert "T-104" in page.locator("#trackName").inner_text()
     press("view-All")
+    press("sort-range")
+    press("pick-112")
+    page.keyboard.press("ArrowRight")
+    assert "T-109" in page.locator("#trackName").inner_text()
+    press("pick-105")
+    press("id-3")
+    press("release")
+    page.wait_for_selector('button.vote[data-a=id-0][aria-pressed=true]')
+    press("menu")
+    press("settings")
+    press("stress")
+    press("back")
+    assert "WATCH SETTINGS" in page.locator(".dialogHead").inner_text().upper()
+    press("back")
+    assert "WATCH CONTROLS" in page.locator(".dialogHead").inner_text().upper()
+    assert page.locator('dialog [data-a=back]').count() == 0
+    press("close")
+    press("posture-EMCON")
+    page.wait_for_function('document.getElementById("posture").value === "EMCON"')
+    press("settings")
+    assert page.locator('[data-setting=standing]').is_disabled()
+    press("close")
+    press("posture-Combat")
+    page.wait_for_function('document.getElementById("posture").value === "Combat"')
     press("sort-due")
     press("sort-due")
     assert page.locator("#list .row").first.get_attribute("data-a") == "pick-113"
@@ -65,6 +132,7 @@ with sync_playwright() as pw:
     assert page.locator("#meter-heatGJ polyline").get_attribute("points").count(" ") >= 5
     press("defence")
     press("cover-screen")
+    assert page.locator('dialog [data-a="commit-screen-106"]').count() == 1
     press("close")
     press("sensors")
     press("2d")
@@ -83,6 +151,21 @@ with sync_playwright() as pw:
     press("stress")
     press("exercise")
     page.wait_for_function('document.getElementById("count").textContent === "220"')
+    # Make frequent reordering exercise the register and the worker's pause path.
+    press("sort-range")
+    page.evaluate("() => { window.originalRow = document.getElementById('row104') }")
+    press("speed-300")
+    press("play")
+    page.wait_for_function('document.getElementById("timer").textContent >= "00:05:30"')
+    press("play")
+    page.wait_for_function('document.getElementById("status").textContent === "PAUSED"')
+    assert page.evaluate("() => !!window.originalRow && window.originalRow === document.getElementById('row104')")
+    assert page.locator("#list .row").count() == 220
+    expected = page.locator("#list .row").evaluate_all(
+        """rows => rows[(rows.findIndex(row => row.classList.contains('selected'))+1)%rows.length].id"""
+    )
+    press("next")
+    assert page.locator("#list .selected").get_attribute('id') == expected
     press("menu")
     press("finish")
     press("finishNow")
@@ -99,7 +182,24 @@ with sync_playwright() as pw:
             press("pick-104")
             assert page.locator("#right").evaluate("n => n.scrollWidth <= n.clientWidth")
             assert page.locator("#right").is_visible()
+            press("task-pulse")
+            page.wait_for_selector('button[data-a=stop-pulse]')
+            assert "All" in page.locator('button[data-a=stop-pulse]').inner_text()
+            # A transient notice must paint above the drawer even on a phone.
+            assert page.locator("#toast").evaluate("""el => {
+                el.style.pointerEvents = "auto"
+                const r = el.getBoundingClientRect()
+                const front = document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+                el.style.removeProperty("pointer-events")
+                return el === front
+            }""")
+            press("stop-pulse")
             press("closePanels")
+    # Reset any simulated time and changes from the control checks.
+    press("menu")
+    press("restart")
+    press("again")
+    page.wait_for_function('document.getElementById("timer").textContent === "00:00:00"')
     if options.full:
         page.set_viewport_size({"width":1280, "height":720})
         press("speed-300")

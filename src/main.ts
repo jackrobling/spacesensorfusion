@@ -5,8 +5,22 @@ import { connect } from './engine.ts'
 import { debug } from './debug.ts'
 import { Plot, layers } from './plot.ts'
 import { icon } from './art.ts'
-import { el, layout, act, choices, groups, bar, detail, orders, table, status, put, txt } from './ui.ts'
-import { type Frame } from './sim/core.ts'
+import {
+  el,
+  layout,
+  act,
+  choices,
+  groups,
+  register,
+  bar,
+  detail,
+  orders,
+  table,
+  status,
+  put,
+  txt,
+} from './ui.ts'
+import { type Frame, type Track } from './sim/core.ts'
 import { exercises as E, type Task, type Piece, type Posture } from './sim/data.ts'
 import type { Command, Packet } from './sim/worker.ts'
 import { panel } from './panels.ts'
@@ -26,8 +40,9 @@ function game() {
     sensors = true
   let page = '',
     resume = false,
-    lastPage = '',
     toastTimer = 0
+  const pages: string[] = []
+  let rows: Track[] = []
   const modal = el('modal') as HTMLDialogElement
   let sound = false,
     ctx: AudioContext | undefined
@@ -54,14 +69,18 @@ function game() {
     toastTimer = window.setTimeout(() => txt('toast', ''), 3000)
   }
   const current = () => s.tracks.find((t) => t.id === sel)
-  const render = () => {
-    if (!current()) sel = s.tracks[0]?.id || 0
+  const render = (followFilter = false) => {
+    rows = register(s, sort, dir, filter)
+    if (!current() || (followFilter && rows.length && !rows.some((t) => t.id === sel)))
+      sel = rows[0]?.id ?? s.tracks[0]?.id ?? 0
     const t = current()
     plot.show(s, sel, playing)
     profile.show(s, sel)
-    table(s, sel, sort, dir, filter)
+    table(s, rows, sel, sort, dir, filter)
     status(s)
     detail(s, t)
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.arrows button:not(.mobile)'))
+      b.disabled = !rows.length
     orders(s, t, sensors)
     bar(s, playing, speed)
   }
@@ -84,18 +103,18 @@ function game() {
     if (s.end && page === 'debrief') return
     modal.close()
     page = ''
-    lastPage = ''
+    pages.length = 0
     if (resume) send({ type: 'play', value: true })
     resume = false
   }
-  function open(key: string) {
+  function open(key: string, back = false) {
     if (!modal.open) {
       resume = playing
       if (playing) send({ type: 'play', value: false })
     }
-    if (key !== page) lastPage = page
+    if (!back && key !== page && page) pages.push(page)
     page = key
-    modal.innerHTML = panel(key, s, current(), lastPage)
+    modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '')
     if (!modal.open) modal.showModal()
     modal.scrollTop = 0
   }
@@ -111,7 +130,9 @@ function game() {
   function reset(stress = false) {
     resume = false
     page = ''
-    lastPage = ''
+    pages.length = 0
+    clearTimeout(toastTimer)
+    txt('toast', '')
     sel = 104
     filter = 'All'
     sort = 'id'
@@ -120,7 +141,7 @@ function game() {
     sensors = true
     plot.ship = false
     plot.flat = false
-    plot.reset()
+    plot.reset(true)
     el('app').className = ''
     highlight('plot', ['plot', 'ship'])
     highlight('sensors', ['sensors', 'defence'])
@@ -156,13 +177,15 @@ function game() {
     if (!playing) toast('Order received. Play to advance time.')
   }
   const step = (delta: number) => {
-    const index = s.tracks.findIndex((t) => t.id === sel)
-    if (s.tracks.length) pick(s.tracks[(index + delta + s.tracks.length) % s.tracks.length].id, true)
+    if (!rows.length) return
+    const index = rows.findIndex((t) => t.id === sel)
+    const next = index < 0 ? (delta > 0 ? 0 : rows.length - 1) : (index + delta + rows.length) % rows.length
+    pick(rows[next].id, true)
   }
   function run(a: string) {
     if (!s) return
     if (a !== 'filter' && a !== 'layers' && !a.startsWith('layer-')) hide()
-    const [key, v] = a.split('-')
+    const [key, v, record] = a.split('-')
     const t = current()
     if (a !== 'sound') tune()
     switch (key) {
@@ -196,8 +219,9 @@ function game() {
         if (t) open('confirm-' + v)
         break
       case 'commit':
+        // Keep the record named in the confirmation even if the clock crossed a deadline.
+        send({ type: 'piece', key: v as Piece, id: Number(record) })
         close()
-        if (t) doTask({ type: 'piece', key: v as Piece, id: t.id })
         break
       case 'stop':
         send({ type: 'stop', key: v as Task })
@@ -216,7 +240,8 @@ function game() {
         break
       case 'view':
         filter = v
-        render()
+        render(true)
+        el('list').scrollTop = 0
         break
       case 'sort':
         dir = sort === v ? -dir : 1
@@ -249,7 +274,7 @@ function game() {
       case '3d':
       case '2d':
         plot.flat = a === '2d'
-        plot.reset()
+        plot.change()
         document
           .querySelectorAll('#projection button')
           .forEach((b) => b.classList.toggle('on', b.getAttribute('data-a') === a))
@@ -296,8 +321,8 @@ function game() {
         send({ type: 'finish' })
         break
       case 'ventNow':
-        close()
         send({ type: 'vent' })
+        close()
         break
       case 'again':
         reset()
@@ -309,7 +334,7 @@ function game() {
         close()
         break
       case 'back':
-        open(lastPage || 'menu')
+        open(pages.pop() || 'menu', true)
         break
       case 'details':
       case 'trackPanel':

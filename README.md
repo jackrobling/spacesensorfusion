@@ -6,7 +6,7 @@ Save `Picture-Compiler.html` and open it in a current desktop browser. That one 
 
 ![HMS Parcae tactical plot during the first watch](docs/plot.png)
 
-[Console research and field guide](docs/console-design.md) · [Plan view with live history](docs/plan.png)
+[Console research and field guide](docs/console-design.md) · [Rotated 3D view](docs/orbit.png) · [Plan view with live history](docs/plan.png)
 
 The desktop display keeps the track register, 3D plot, elevation strip, engineering history, selected record and watch log visible together. The [research notes](docs/console-design.md) explain which decisions came from public submarine and airborne workspace references and Edward Tufte’s work.
 
@@ -19,7 +19,9 @@ It is 2223. You have three hours aboard HMS *Parcae* (C72) to make sense of a ch
 3. Select a classification to override the crew. **Release** hands the track back. **Defence** spends game pieces. Orders against civil cards carry the largest penalty.
 4. Watch the engineering trends. Compare the four drive baselines at the current ship mass. Select a row to change posture. Open **Engineering → Systems** for the emergency vent. Use the bottom-right controls to end the watch early or restart. Refreshing the file resets the watch.
 
-Drag to orbit in **3D** or pan in **Plan**. Shift-drag or use two fingers to pan. Scroll or pinch to zoom. The arrow keys select tracks, Shift and arrows orbit, 1–4 assign IDs, 0 centres the view, I inspects Parcae and L opens the log. On narrow screens open the **Tracks** and **Track** drawers.
+The watch opens in **3D**. Drag to orbit, Shift-drag or use two fingers to pan, and scroll or pinch to zoom. **Plan** shows a top-down view. Each view keeps its own camera settings. Press **0** to reset the current view.
+
+Left and right arrows step through the visible register in its current sort order. Shift and arrows orbit, 1–4 assign IDs, I inspects Parcae and L opens the log. On narrow screens open the **Tracks** and **Track** drawers.
 
 ## Model and scope
 
@@ -41,4 +43,6 @@ npm run build
 
 The build writes identical files to `Picture-Compiler.html` and `dist/index.html`. The latter can be served by any static host. Use `npm run dev` while editing. Append `#debug` to the URL for the 2D simulation check. Tune the scenario in [data.ts](src/sim/data.ts). The [research report](docs/phase-0.md) records the library survey, licences and physics references.
 
-For optional browser checks, install Python Playwright and its Chromium browser. Run `python3 tests/offline.py --full` for a local-file playthrough with networking disabled, or `python3 tests/offline.py --software` to exercise the fallback. The tests also cover touch-sized layouts, the crowded plot and restarting from the debrief.
+The test suite plays twelve seeded watches with mixed inputs by default. Run `WATCH_COUNT=1000 npm test` for the extended sweep. To replay a reported seed, set `WATCH_SEED` to its value and `WATCH_COUNT` to 1.
+
+For browser checks, install Python Playwright and its Chromium or Firefox browser. Run `python3 tests/offline.py --full` for a complete local-file watch with networking disabled. Add `--firefox` to select Firefox or `--software` to disable WebGL. The tests compare rendered camera views, check mobile drawer layouts, sort the 220-track register during playback and restart from the debrief.

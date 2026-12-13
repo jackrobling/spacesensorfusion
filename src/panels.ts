@@ -25,8 +25,10 @@ const settings = (s: Frame) => {
     k: 'standing' | 'watch' | 'manager' | 'autoId' | 'discount',
     label: string,
     desc: string,
-  ) => `
- <label class="option"><span>${label}<small>${desc}</small></span><input type="checkbox" data-setting="${k}" ${s.settings[k] ? 'checked' : ''}></label>`
+  ) => {
+    const blocked = k === 'standing' && (s.posture === 'EMCON' || s.locked)
+    return `<label class="option"><span>${label}<small>${blocked ? 'Unavailable in EMCON or during thermal lock.' : desc}</small></span><input type="checkbox" data-setting="${k}" ${s.settings[k] ? 'checked' : ''} ${blocked ? 'disabled' : ''}></label>`
+  }
   const slider = (k: 'trust' | 'threshold', label: string, min: number) => `
  <label class="option"><span>${label}</span><input type="range" data-setting="${k}" min="${min}" max="100" step="5" value="${s.settings[k]}"><output>${s.settings[k]}%</output></label>`
   return (
@@ -274,7 +276,7 @@ export function panel(page: string, s: Frame, t: Track | undefined, last: string
         '<p>' +
         desc[k] +
         '</p><p class="caution">A commitment to a civil track is a breach of the rules of engagement.</p>' +
-        tabs(btn('close', 'Cancel'), strong('commit-' + k, 'Commit ' + p.label))
+        tabs(btn('close', 'Cancel'), strong('commit-' + k + '-' + t.id, 'Commit ' + p.label))
     }
   }
   return (

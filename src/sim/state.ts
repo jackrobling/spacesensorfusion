@@ -13,6 +13,7 @@ export type Track = {
   initial: number
   bearing: number
   elevation: number
+  opened: number
   born: number
   due: number
   scores: number[]
@@ -27,7 +28,8 @@ export type Track = {
   counted: boolean
 }
 export type Settings = { [K in keyof typeof E.defaults]: (typeof E.defaults)[K] }
-export type Job = { id: number; key: Task | Piece; start: number; due: number; crew: boolean }
+// Plot-wide tasks have no owning track.
+export type Job = { id: number | null; key: Task | Piece; start: number; due: number; crew: boolean }
 export type Notice = { time: number; channel: string; text: string }
 export type Order =
   | { type: 'posture'; value: Posture }
@@ -79,7 +81,6 @@ export type Sim = {
   highWater: number
   nextWard: number
   stress: boolean
-  pulse: number
   ventedAt: number
 }
 export type Frame = Omit<Sim, 'truth'> & { truth?: Sim['truth'] }

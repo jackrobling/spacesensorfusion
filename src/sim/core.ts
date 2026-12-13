@@ -44,6 +44,7 @@ function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: C
     range,
     bearing,
     elevation,
+    opened: s.t,
     born: s.t,
     due: s.wave * E.waveInterval + E.decision + index * E.spacing,
     scores: [...scores],
@@ -98,7 +99,6 @@ export function start(seed = E.seed, stress = false): Sim {
     highWater: E.initialHeat * P.sink,
     nextWard: 0,
     stress,
-    pulse: -1000,
     ventedAt: -1000,
   }
   opening.forEach((c, i) => add(s, c, i))
@@ -170,10 +170,12 @@ function split(s: Sim, t: Track) {
       0,
     )
     child.due = t.due + E.splitOffset * (i + 1)
+    // Inherit the trajectory epoch but keep the actual opening time of the new record.
     child.born = t.born
   }
   note(s, 'Picket', name(t) + ' resolved into ' + (t.group + 1) + ' tracks.')
   t.group = 0
+  assess(s, t)
 }
 export function nextWave(s: Sim) {
   ++s.wave
@@ -214,9 +216,8 @@ export function task(s: Sim, t: Track, key: Task, crew = false) {
     return 'Dark card. Resolve its range first.'
   const time = item.time * (s.twists.includes('echo') && key === 'echo' ? 2 : 1)
   if (key !== 'pulse' && t.due - s.t <= time) return 'Too little time on this card.'
-  s.jobs.push({ id: t.id, key, start: s.t, due: s.t + time, crew })
+  s.jobs.push({ id: key === 'pulse' ? null : t.id, key, start: s.t, due: s.t + time, crew })
   s.exposure = clamp(s.exposure + item.exposure, 0, 100)
-  if (key === 'pulse') s.pulse = s.t
   if (item.exposure && key in s.pressure) s.pressure[key as Twist]++
   return ''
 }
@@ -253,9 +254,7 @@ export function order(s: Sim, a: Order): string {
     case 'posture':
       if (a.value !== 'EMCON' && s.mass <= dryMass(s)) return 'Propellant exhausted.'
       s.posture = a.value
-      if (a.value === 'EMCON') s.settings.standing = false
-      if (s.posture === 'EMCON')
-        s.jobs = s.jobs.filter((j) => j.key in tasks && !tasks[j.key as Task].exposure)
+      if (s.posture === 'EMCON') coast(s)
       s.load = power(s).net
       note(s, 'Bridge', 'Posture changed to ' + a.value + '.')
       return ''
@@ -278,6 +277,7 @@ export function order(s: Sim, a: Order): string {
       t.manual = a.value !== -1
       t.assigned = a.value
       if (t.manual) s.jobs = s.jobs.filter((j) => !j.crew || j.id !== t.id)
+      else assess(s, t)
       note(s, 'Ops', name(t) + (t.manual ? ' marked ' + ids[t.assigned] + '.' : ' released to crew.'))
       return ''
     }
@@ -321,6 +321,12 @@ function sample(s: Sim) {
   s.samples.push(instruments(s))
   if (s.samples.length > sampleWindow / samplePeriod + 1) s.samples.shift()
 }
+// Manual and automatic coasting suspend the same stations.
+function coast(s: Sim) {
+  s.posture = 'EMCON'
+  s.settings.standing = false
+  s.jobs = s.jobs.filter((j) => j.key in tasks && !tasks[j.key as Task].exposure)
+}
 function integrate(s: Sim) {
   const current = drive(s.posture, s.mass)
   const load = loads(s)
@@ -335,8 +341,7 @@ function integrate(s: Sim) {
   s.exposure = clamp(s.exposure + postures[s.posture].exposure - E.coolExposure, 0, 100)
   s.mass = Math.max(dryMass(s), s.mass - current.flow * E.tick)
   if (s.mass === dryMass(s) && s.posture !== 'EMCON') {
-    s.posture = 'EMCON'
-    s.settings.standing = false
+    coast(s)
     note(s, 'Drive', 'Propellant exhausted. Coasting.')
   }
   if (!s.locked && s.heat >= P.sink) {

@@ -53,7 +53,7 @@ export function layout() {
   return `
  <header>
    <div class="brand">HMS PARCAE <b>C72</b><span>Picture compiler</span></div>
-   <nav>${act('plot', 'Plot', '', 'current')}${act('ship', 'Ship view')}${act('log', 'Event log')}${act('brief', 'Briefing', 'Watch briefing')}</nav>
+   <nav>${act('plot', 'Plot', '', 'current')}${act('ship', 'Ship view')}${act('files', 'Files')}${act('log', 'Event log')}${act('brief', 'Briefing', 'Watch briefing')}</nav>
    <div class="options"><span>JANUS &nbsp; 12 JUL 2223</span>${tool('sound', 'mute', 'Toggle sound')}${tool('settings', 'settings', 'Watch settings')}${tool('full', 'max', 'Full screen')}</div>
  </header>
  <main>

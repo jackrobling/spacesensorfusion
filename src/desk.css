@@ -1,0 +1,13 @@
+#files .buttons { margin: 6px 0; gap: 6px; justify-content:flex-start }
+#files .buttons button { height:32px; font-size:12px; padding:0 9px }
+#files .buttons:last-child {justify-content:flex-end;margin:16px 0 0}
+#files h3 {margin-top:13px}
+#files h3:first-child {margin-top:0}
+#files, #desk { font-size: var(--text) }
+#fileStatus {color: var(--amber);min-height: 2.9em}
+.fields {display:grid;grid-template-columns:1fr 1fr;gap:5px 15px}
+.fields label { display:grid;gap:3px;color:var(--muted); min-width:0 }
+:is(#files,#desk) :is(input,select) {font:inherit;background:var(--bg);border:1px solid var(--edge);border-radius:0; padding:4px 7px;color:var(--white);min-width:0;width:100%;height:28px}
+#files #seekAt {width:7em}
+#files small { display:block; line-height:1.4 }
+@media(max-width:460px) { #files label {font-size:10px} }

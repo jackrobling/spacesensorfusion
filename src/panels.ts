@@ -1,3 +1,4 @@
+import { files } from './files.ts'
 import { act, tool, legend } from './ui.ts'
 import { power, dryMass, name, type Frame, type Track } from './sim/core.ts'
 import { results } from './sim/watch.ts'
@@ -51,7 +52,7 @@ function report(s: Frame) {
  ]
    .map(([k, v]) => '<div>' + k + '<b>' + v + '</b></div>')
    .join('')}</div>
- ${tabs(strong('again', icon('reset') + 'Stand another watch'))}
+ ${tabs(btn('files', 'Save / replay'), strong('again', icon('reset') + 'Stand another watch'))}
  ${block('Intelligence', s.twists.length ? s.twists.map((k) => rules[k]).join(' · ') : 'No changes reported.')}
  ${block(
    'Heat by station',
@@ -164,10 +165,21 @@ function readings(s: Frame, t?: Track) {
     tabs(btn('brief', 'Read the key'), strong('close', 'Return'))
   )
 }
-export function panel(page: string, s: Frame, t: Track | undefined, last: string) {
+export function panel(
+  page: string,
+  s: Frame,
+  t: Track | undefined,
+  last: string,
+  replay: number | null,
+  count: number,
+) {
   let title = '',
     body = ''
   switch (page) {
+    case 'files':
+      title = 'Watch files'
+      body = files(s, replay, count)
+      break
     case 'brief':
       title = 'Watch briefing'
       body = brief()
@@ -206,6 +218,7 @@ export function panel(page: string, s: Frame, t: Track | undefined, last: string
         [
           ['brief', 'book', 'Briefing'],
           ['log', 'log', 'Event log'],
+          ['files', 'book', 'Files and scenario editor'],
           ['settings', 'tune', 'Settings and speed'],
           ['systems', 'gauge', 'Ship systems'],
           ['restart', 'reset', 'Restart scenario'],

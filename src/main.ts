@@ -1,3 +1,5 @@
+import { fileAction, downloaded } from './files.ts'
+import './desk.css'
 import { Profile } from './profile.ts'
 import './style.css'
 import './controls.css'
@@ -42,6 +44,8 @@ function game() {
     resume = false,
     toastTimer = 0
   const pages: string[] = []
+  let replay: number | null = null,
+    count = 0
   let rows: Track[] = []
   const modal = el('modal') as HTMLDialogElement
   let sound = false,
@@ -83,16 +87,25 @@ function game() {
       b.disabled = !rows.length
     orders(s, t, sensors)
     bar(s, playing, speed)
+    if (replay !== null) txt('status', s.t === replay ? 'REPLAY END' : playing ? 'REPLAY' : 'REPLAY Ⅱ')
   }
-  const receive = ({ state, playing: run, speed: rate, message }: Packet) => {
+  const receive = (packet: Packet) => {
+    const { state, playing: run, speed: rate, message } = packet
+    count = packet.count
+    replay = packet.replay
+    if (packet.saved) downloaded(packet.saved)
+    if (packet.loaded) resetDisplay()
     if (s && state.hits > s.hits) tune(140)
     if (s && s.wave !== state.wave) tune(880)
     playing = run
     speed = rate
     s = state
-    if (message) toast(message)
+    if (message) {
+      if (page === 'files') txt('fileStatus', message)
+      else toast(message)
+    }
     render()
-    if (s.end && page !== 'debrief') open('debrief')
+    if (s.end && page !== 'debrief' && page !== 'files') open('debrief')
   }
   const pick = (id: number, scroll = false) => {
     sel = id
@@ -100,7 +113,10 @@ function game() {
     if (scroll) document.getElementById('r' + id)?.parentElement?.scrollIntoView({ block: 'nearest' })
   }
   const close = () => {
-    if (s.end && page === 'debrief') return
+    if (s.end) {
+      if (page !== 'debrief') open('debrief', true)
+      return
+    }
     modal.close()
     page = ''
     pages.length = 0
@@ -114,7 +130,7 @@ function game() {
     }
     if (!back && key !== page && page) pages.push(page)
     page = key
-    modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '')
+    modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '', replay, count)
     if (!modal.open) modal.showModal()
     modal.scrollTop = 0
   }
@@ -127,7 +143,7 @@ function game() {
     const r = modal.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close()
   }
-  function reset(stress = false) {
+  function resetDisplay() {
     resume = false
     page = ''
     pages.length = 0
@@ -147,7 +163,6 @@ function game() {
     highlight('sensors', ['sensors', 'defence'])
     document.querySelector('[data-a="3d"]')!.classList.add('on')
     document.querySelector('[data-a="2d"]')!.classList.remove('on')
-    send({ type: 'reset', stress })
   }
   const drawers = (which = '') => {
     for (const a of ['details', 'trackPanel']) el('app').classList.toggle(a, a === which)
@@ -188,7 +203,16 @@ function game() {
     const [key, v, record] = a.split('-')
     const t = current()
     if (a !== 'sound') tune()
+    if (page === 'files' && fileAction(key, v, send)) return
     switch (key) {
+      case 'take':
+        resume = false
+        send({ type: 'control' })
+        close()
+        break
+      case 'files':
+        open('files')
+        break
       case 'posture':
         send({ type: 'posture', value: v as Posture })
         break
@@ -325,10 +349,10 @@ function game() {
         close()
         break
       case 'again':
-        reset()
+        send({ type: 'reset' })
         break
       case 'exercise':
-        reset(true)
+        send({ type: 'reset', stress: true })
         break
       case 'close':
         close()

@@ -53,7 +53,8 @@ export class Profile {
     const c = canvas.getContext('2d')!
     c.scale(dpr, dpr)
     const x = (v: number) => Math.round(39 + (v / 360) * (w - 58))
-    const y = (v: number) => Math.round(8 + ((45 - v) / 90) * (h - 30))
+    const limit = s.tracks.some((t) => Math.abs(t.elevation) > 45) ? 90 : 45
+    const y = (v: number) => Math.round(8 + ((limit - v) / (2 * limit)) * (h - 30))
     c.font = '500 ' + (w >= 520 ? 11 : 10) + 'px Plex,monospace'
     c.textBaseline = 'middle'
     c.textAlign = 'center'
@@ -62,13 +63,13 @@ export class Profile {
       const major = a % (w > 490 ? 30 : 60) === 0
       if (major) {
         c.fillStyle = a % 90 === 0 ? '#2e424a' : '#1d3036'
-        c.fillRect(x(a), y(45), 1, y(-45) - y(45))
+        c.fillRect(x(a), y(limit), 1, y(-limit) - y(limit))
         c.fillStyle = '#96aeba'
         c.fillText(String(a).padStart(3, '0') + '°', x(a), h - 10)
-      } else c.fillRect(x(a), y(-45) - 3, 1, 3)
+      } else c.fillRect(x(a), y(-limit) - 3, 1, 3)
     }
     c.textAlign = 'right'
-    for (const b of [-30, 0, 30]) {
+    for (const b of [(-limit * 2) / 3, 0, (limit * 2) / 3]) {
       c.fillStyle = b ? '#223238' : '#49616a'
       c.fillRect(x(0), y(b), x(360) - x(0), 1)
       c.fillStyle = '#98acb7'

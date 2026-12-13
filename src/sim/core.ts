@@ -1,3 +1,5 @@
+import { defaults, type Scenario } from './scenario.ts'
+import { fly, orbitFor, universe, updateTrack, norm, sub } from './flight.ts'
 import { cover, resolve, adapt, guard } from './watch.ts'
 import {
   exercises as E,
@@ -38,9 +40,12 @@ function random(s: Sim) {
 function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: Card, index: number) {
   const id = s.id++
   s.truth[id] = kind
+  const initial = range || Math.round(40000 + random(s) * 20000)
   const t: Track = {
     id,
-    initial: range || Math.round(40000 + random(s) * 20000),
+    initial,
+    orbit: orbitFor(s.world, id, initial, bearing, elevation),
+    trail: range ? [[bearing, elevation, range]] : [],
     range,
     bearing,
     elevation,
@@ -66,8 +71,11 @@ function add(s: Sim, [kind, range, bearing, elevation, scores, assigned = -1]: C
   s.tracks.push(t)
   return t
 }
-export function start(seed = E.seed, stress = false): Sim {
+export function start(seed = E.seed, stress = false, custom: Scenario = defaults): Sim {
+  const config = { ...custom, seed }
   const s: Sim = {
+    config,
+    world: universe(config),
     t: 0,
     seed,
     end: '',
@@ -81,10 +89,10 @@ export function start(seed = E.seed, stress = false): Sim {
     feed: [],
     settings: { ...E.defaults },
     posture: 'Combat',
-    heat: E.initialHeat * P.sink,
+    heat: (config.heat * P.sink) / 100,
     load: 0,
     spent: {},
-    mass: P.mass,
+    mass: P.dry + config.propellant * 1000,
     hull: E.maxHull,
     exposure: E.exposure,
     litres: P.ventMass,
@@ -96,7 +104,7 @@ export function start(seed = E.seed, stress = false): Sim {
     stock: Object.fromEntries(Object.entries(pieces).map(([k, v]) => [k, v.count])) as Sim['stock'],
     pressure: { deep: 0, echo: 0, pulse: 0, profile: 0, ward: 0, late: 0 },
     twists: [],
-    highWater: E.initialHeat * P.sink,
+    highWater: (config.heat * P.sink) / 100,
     nextWard: 0,
     stress,
     ventedAt: -1000,
@@ -148,7 +156,7 @@ function read(s: Sim, t: Track, key: Task, crew = false) {
   t.scores = probabilities(t)
   t.readings.push({ at: s.t, key, glyph })
   if (key === 'profile' || key === 'deep' || key === 'pulse') {
-    t.range = t.initial
+    t.range = Math.max(1, Math.round(norm(sub(t.orbit.p, s.world.ship.p)) / 1000))
     if (t.group) split(s, t)
   }
   assess(s, t)
@@ -162,7 +170,7 @@ function split(s: Sim, t: Track) {
       s,
       [
         i % 2 ? 'mimic' : 'sail',
-        t.initial,
+        Math.max(1, Math.round(norm(sub(t.orbit.p, s.world.ship.p)) / 1000)),
         t.bearing + 6 * (i + 1),
         t.elevation - 12 + i * 4,
         [18, 34, 34, 14],
@@ -223,7 +231,37 @@ export function task(s: Sim, t: Track, key: Task, crew = false) {
 }
 export function order(s: Sim, a: Order): string {
   if (s.end) return 'Watch concluded.'
+  const f = s.world
   switch (a.type) {
+    case 'attitude':
+      f.target = [...a.target]
+      note(s, 'Helm', 'Attitude ordered · ' + f.target.join(' / ') + '°.')
+      return ''
+    case 'dock': {
+      if (a.index === -1) {
+        if (f.docked < 0) return 'Already free.'
+        f.docked = -1
+        f.transfer = false
+        note(s, 'Port', 'Released from berth.')
+        return ''
+      }
+      const port = f.fleet[a.index]
+      if (!port || port.kind !== 'Port' || f.docked >= 0) return 'Berth unavailable.'
+      if (norm(sub(port.p, f.ship.p)) > 5000 || norm(sub(port.v, f.ship.v)) > 15)
+        return 'Berthing requires separation ≤5 km and relative speed ≤15 m/s.'
+      coast(s)
+      f.docked = a.index
+      f.ship = { p: [...port.p], v: [...port.v] }
+      note(s, 'Port', 'Berthed at ' + port.name + '. Drive idle.')
+      return ''
+    }
+    case 'transfer':
+      if (f.docked < 0) return 'Berth at a port first.'
+      if (!f.transfer && (f.fleet[f.docked].fuel <= 0 || s.mass >= dryMass(s) + P.mass - P.dry))
+        return 'No transfer capacity.'
+      f.transfer = !f.transfer
+      note(s, 'Port', f.transfer ? 'Hydrogen transfer opened.' : 'Hydrogen transfer stopped.')
+      return ''
     case 'finish':
       s.end = 'Watch ended by officer'
       return ''
@@ -252,6 +290,7 @@ export function order(s: Sim, a: Order): string {
       s.jobs = s.jobs.filter((j) => j.key !== a.key)
       return ''
     case 'posture':
+      if (f.docked >= 0 && a.value !== 'EMCON') return 'Release berth before starting the drive.'
       if (a.value !== 'EMCON' && s.mass <= dryMass(s)) return 'Propellant exhausted.'
       s.posture = a.value
       if (s.posture === 'EMCON') coast(s)
@@ -339,7 +378,7 @@ function integrate(s: Sim) {
   s.heat = clamp(s.heat + s.load * E.tick, 0, P.sink)
   s.highWater = Math.max(s.heat, s.highWater)
   s.exposure = clamp(s.exposure + postures[s.posture].exposure - E.coolExposure, 0, 100)
-  s.mass = Math.max(dryMass(s), s.mass - current.flow * E.tick)
+  const field = fly(s, dryMass(s), 1, postures[s.posture].wings)
   if (s.mass === dryMass(s) && s.posture !== 'EMCON') {
     coast(s)
     note(s, 'Drive', 'Propellant exhausted. Coasting.')
@@ -354,6 +393,7 @@ function integrate(s: Sim) {
     s.locked = false
     note(s, 'Thermal', 'Stations restored.')
   }
+  return field
 }
 export const dryMass = (s: Frame) => P.dry - (P.ventMass - s.litres)
 function manager(s: Sim) {
@@ -370,7 +410,8 @@ function manager(s: Sim) {
 
 function step(s: Sim) {
   s.t += E.tick
-  integrate(s)
+  const old = integrate(s)
+  for (const t of s.tracks) updateTrack(s, t, old)
   if (s.t < E.duration && s.t % E.waveInterval === 0) {
     adapt(s)
     nextWave(s)
@@ -391,8 +432,6 @@ function step(s: Sim) {
   manager(s)
   guard(s)
   for (const t of s.tracks) {
-    if (t.range)
-      t.range = Math.round(t.initial * (1 - ((1 - E.rangeFloor) * (s.t - t.born)) / (t.due - t.born)))
     if (t.group && s.t - t.born >= E.split) split(s, t)
     if (s.t >= t.due) {
       resolve(s, t)
@@ -402,12 +441,20 @@ function step(s: Sim) {
   if (s.tracks.some((t) => t.due <= s.t)) s.tracks = s.tracks.filter((t) => t.due > s.t)
   if (s.t % samplePeriod === 0) sample(s)
   if (!s.hull) s.end = 'Parcae lost'
-  else if (s.t === E.duration) s.end = 'Watch complete'
+  else if (!s.end && s.t === E.duration) s.end = 'Watch complete'
 }
 export function advance(s: Sim, seconds: number) {
   for (let i = 0; i < seconds && !s.end; i += E.tick) step(s)
 }
 export function frame(s: Sim): Frame {
   const { truth, archive, ...rest } = s
-  return s.end ? { ...rest, truth, archive } : { ...rest, archive: [] }
+  return s.end
+    ? { ...rest, truth, archive }
+    : {
+        ...rest,
+        tracks: s.tracks.map((t) =>
+          t.range ? t : { ...t, initial: 0, orbit: { p: [0, 0, 0], v: [0, 0, 0] } },
+        ),
+        archive: [],
+      }
 }

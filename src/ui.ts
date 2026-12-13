@@ -195,6 +195,8 @@ export function table(s: Frame, tracks: Track[], sel: number, sort: string, dir:
       row.classList.toggle('selected', id === sel)
       row.setAttribute('aria-pressed', String(id === sel))
     }
+    txt('br' + id, bearing(t.bearing))
+    txt('el' + id, elevation(t.elevation))
     txt('r' + id, t.range ? num(t.range) : 'BRG')
     txt('d' + id, left(t.due - s.t))
     el('d' + id).classList.toggle('urgent', t.due - s.t <= E.preparation)
@@ -240,7 +242,7 @@ function reconcileRows(list: HTMLElement, tracks: Track[]) {
       row.dataset.a = 'pick-' + t.id
       row.setAttribute('aria-pressed', 'false')
       row.innerHTML = `<span id="n${t.id}"></span><span id="a${t.id}"></span>
-      <span>${bearing(t.bearing)}</span><span>${elevation(t.elevation)}</span><span id="r${t.id}"></span>
+      <span id="br${t.id}"></span><span id="el${t.id}"></span><span id="r${t.id}"></span>
       <span id="q${t.id}"></span><span class="weights" id="w${t.id}"></span><span id="c${t.id}"></span><span id="d${t.id}"></span>`
     }
     const at = list.children.item(index)

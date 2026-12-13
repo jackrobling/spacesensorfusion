@@ -120,7 +120,10 @@ test('a split opens child records at the split time without restarting their mot
   const child = s.tracks.find((t) => t.id === nextId)!
   assert.equal(child.opened, 2765)
   assert.equal(child.born, group.born)
-  assert.ok(child.range < child.initial)
+  assert.equal(child.range, group.range)
+  assert.notEqual(child.range, group.initial)
+  advance(s, 60)
+  assert.notEqual(child.range, child.initial)
 })
 
 test('a plot-wide job stays independent of the selected record and can be cancelled', () => {

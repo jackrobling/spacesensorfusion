@@ -2,7 +2,7 @@ import { postures, type Posture } from './sim/data.ts'
 import { instruments, sampleWindow, samplePeriod, type Frame, type Sample } from './sim/core.ts'
 import { drive } from './sim/physics.ts'
 
-type Field = Exclude<keyof Sample, 't'>
+type Field = Exclude<keyof Sample, 't' | 'aux'>
 // Each sparkline uses its printed extrema. Centre flat lines and round to the displayed precision.
 const channels: [Field, string, string][] = [
   ['hull', 'Hull', '%'],

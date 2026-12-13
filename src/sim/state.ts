@@ -52,6 +52,21 @@ export type Order =
 export type Sample = {
   t: number
   hull: number
+  aux: Record<
+    | 'height'
+    | 'speed'
+    | 'accel'
+    | 'turn'
+    | 'flux'
+    | 'output'
+    | 'store'
+    | 'transfer'
+    | 'temperature'
+    | 'reject'
+    | 'solar'
+    | 'rate',
+    number
+  >
   heatGJ: number
   exposure: number
   propellant: number

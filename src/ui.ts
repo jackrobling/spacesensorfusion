@@ -53,7 +53,7 @@ export function layout() {
   return `
  <header>
    <div class="brand">HMS PARCAE <b>C72</b><span>Picture compiler</span></div>
-   <nav>${act('plot', 'Plot', '', 'current')}${act('ship', 'Ship view')}${act('files', 'Files')}${act('log', 'Event log')}${act('brief', 'Briefing', 'Watch briefing')}</nav>
+   <nav>${act('plot', 'Plot', '', 'current')}${act('ship', 'Ship view')}${act('flight', 'Flight')}${act('plant', 'Plant')}${act('files', 'Files')}${act('log', 'Event log')}${act('brief', 'Briefing', 'Watch briefing')}</nav>
    <div class="options"><span>JANUS &nbsp; 12 JUL 2223</span>${tool('sound', 'mute', 'Toggle sound')}${tool('settings', 'settings', 'Watch settings')}${tool('full', 'max', 'Full screen')}</div>
  </header>
  <main>
@@ -106,6 +106,7 @@ export function layout() {
      <div id="stocks"></div>
    </div>
  </aside>
+ <section id="desk" hidden></section><div id="deskToast" role="status"></div>
  </main>
  <footer>
    ${act('play', i('play', 16), 'Start watch', 'play')}

@@ -2,7 +2,7 @@
 import { physical as P, postures } from './data.ts'
 import { clamp, note, type Frame, type Sim } from './state.ts'
 import { pumpMW, twoFaceFlux, drive } from './physics.ts'
-import { forward } from './flight.ts'
+import { norm, sub } from './flight.ts'
 export const modules = [
   'Alternator',
   'Bus A',
@@ -188,11 +188,18 @@ type Budget = ReturnType<typeof dispatch>
 // receives coolant, but still exchanges heat with neighbours and radiates.
 function radiators(s: Sim, energy: number) {
   const p = s.plant
-  const n = forward(s.world.q)
-  const incidence = Math.sqrt(Math.max(0, 1 - n[0] ** 2))
+  const [w, x, y, z] = s.world.q
+  const sun = sub(s.world.field.sun, s.world.ship.p)
   const area = 75 * p.wings
-  const solar = (area * 0.22 * s.world.flux * (0.1 + 0.9 * incidence)) / 1e6
-  p.solar = solar * panels
+  // Project sunlight onto the two orthogonal pairs of double-sided panels.
+  const factor = (area * 0.22 * s.world.flux) / norm(sun) / 1e6
+  const side =
+    factor *
+    Math.abs(2 * (x * y - w * z) * sun[0] + (1 - 2 * (x * x + z * z)) * sun[1] + 2 * (y * z + w * x) * sun[2])
+  const top =
+    factor *
+    Math.abs(2 * (x * z + w * y) * sun[0] + 2 * (y * z - w * x) * sun[1] + (1 - 2 * (x * x + y * y)) * sun[2])
+  p.solar = ((side + top) * panels) / 2
   let total = 0,
     prev = 0,
     rejected = 0,
@@ -204,6 +211,7 @@ function radiators(s: Sim, energy: number) {
       j = i % 24
     const radiation = (twoFaceFlux(t, 0.9) * area) / 1e6
     const coupling = 0.014 * ((j ? prev - t : 0) + (j === 23 ? 0 : p.cells[i + 1] - t))
+    const solar = i % 48 < 24 ? side : top
     const heat = load * p.health[i] * (1.2 - (0.4 * j) / 23)
     p.cells[i] += (heat + solar + coupling - radiation) / cellCapacity
     if (t > 825) p.health[i] = Math.max(0, p.health[i] - (t - 825) * 0.000002)

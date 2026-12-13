@@ -1,6 +1,6 @@
 import { plant, maintenance, dispatch, operate, service, damage } from './plant.ts'
 import { defaults, type Scenario } from './scenario.ts'
-import { fly, orbitFor, universe, updateTrack, norm, sub } from './flight.ts'
+import { degree, radius, fly, orbitFor, universe, updateTrack, norm, sub } from './flight.ts'
 import { cover, resolve, adapt, guard } from './watch.ts'
 import {
   exercises as E,
@@ -359,6 +359,20 @@ export function instruments(s: Frame) {
     t: s.t,
     hull: s.hull,
     heatGJ: s.heat / 1000,
+    aux: {
+      height: (norm(s.world.ship.p) - radius) / 1e3,
+      speed: norm(s.world.ship.v),
+      accel: drive(s.posture, s.mass).force / 1e3,
+      turn: norm(s.world.omega) / degree,
+      flux: s.world.flux,
+      output: s.plant.generated,
+      store: s.plant.cap + s.plant.battery,
+      transfer: s.plant.exchange,
+      temperature: s.plant.mean,
+      reject: s.plant.rejected,
+      solar: s.plant.solar,
+      rate: s.load,
+    },
     exposure: s.exposure,
     propellant: (s.mass - dryMass(s)) / 1000,
     draw,

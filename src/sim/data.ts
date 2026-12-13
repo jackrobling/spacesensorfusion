@@ -57,7 +57,6 @@ export const exercises = {
   bright: 75,
   maxContacts: 220,
   sector: 300000,
-  rangeFloor: 0.08,
   crewBias: 5,
   sealBias: 5,
   uncertainty: 0.3,

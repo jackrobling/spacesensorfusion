@@ -241,32 +241,37 @@ export function fly(s: Sim, dry: number, authority: number, wings: number) {
   f.inertia = next
   const moving = Math.abs(goal.reduce((a, x, i) => a + x * f.q[i], 0)) < 0.99999999 || norm(f.omega) > 1e-5
   f.steps = moving ? 20 : 10
+  // Split the last powered interval at actual fuel exhaustion. Use midpoint body
+  // direction, exact rocket impulse over each mass interval, and two gravity kicks.
+  const start = f.ship.p.slice() as Vec
   const impulse = zero()
+  let a = prev,
+    elapsed = 0
   for (let i = 0; i < f.steps; i++) {
-    if (moving) rotate(f, goal, 1 / f.steps, authority)
-    const dir = forward(f.q)
-    for (let j = 0; j < 3; j++) impulse[j] += (dir[j] * dv) / f.steps
+    const end = (i + 1) / f.steps
+    while (elapsed < end) {
+      const to = elapsed < f.burn ? Math.min(end, f.burn) : end,
+        dt = to - elapsed
+      const b = to === 1 ? f.field : ephemeris(s.t - 1 + to)
+      if (moving) rotate(f, goal, dt * 0.5, authority)
+      if (f.docked < 0) {
+        const stepDV =
+          elapsed < f.burn ? deltaV(gear.isp, s.mass - d.flow * elapsed, s.mass - d.flow * to) : 0
+        const dir = forward(f.q)
+        for (let j = 0; j < 3; j++) impulse[j] = dir[j] * stepDV
+        propagate(f.ship, a, b, dt, impulse)
+      }
+      if (moving) rotate(f, goal, dt * 0.5, authority)
+      elapsed = to
+      a = b
+    }
   }
   if (!moving) {
     f.omega.fill(0)
     f.torque.fill(0)
   }
-  const start = f.ship.p.slice() as Vec
-  for (const o of f.fleet) {
-    propagate(o, prev, f.field, 1)
-    if (o.route >= 4 && s.t === o.due) {
-      const distance = norm(sub(o.p, f.ship.p))
-      f.reports.push({ name: o.name, sent: s.t, arrival: s.t + distance / P.c, distance, fuel: o.fuel })
-      if (f.reports.length > 50) f.reports.shift()
-      o.due += 600
-    }
-  }
+  for (const o of f.fleet) propagate(o, prev, f.field, 1)
   if (f.docked < 0) {
-    if (f.burn > 0 && f.burn < 1) {
-      const mid = ephemeris(s.t - 1 + f.burn)
-      propagate(f.ship, prev, mid, f.burn, impulse)
-      propagate(f.ship, mid, f.field, 1 - f.burn)
-    } else propagate(f.ship, prev, f.field, 1, impulse)
     s.mass -= used
   } else {
     const port = f.fleet[f.docked]
@@ -281,6 +286,13 @@ export function fly(s: Sim, dry: number, authority: number, wings: number) {
         note(s, 'Port', 'Hydrogen transfer complete.')
       }
     }
+  }
+  for (const o of f.fleet) {
+    if (o.route < 4 || s.t !== o.due) continue
+    const distance = norm(sub(o.p, f.ship.p))
+    f.reports.push({ name: o.name, sent: s.t, arrival: s.t + distance / P.c, distance, fuel: o.fuel })
+    if (f.reports.length > 50) f.reports.shift()
+    o.due += 600
   }
   if (s.t % 10 === 0) driftRocks(f, s.t)
   if (s.t % 30 === 0) {

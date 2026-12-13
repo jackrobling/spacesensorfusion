@@ -3,7 +3,7 @@ export const defaults = {
   seed: E.seed,
   altitude: 4629,
   propellant: 468,
-  heat: 28,
+  heat: Math.round(E.initialHeat * 100),
   debris: 360,
   traffic: 8,
   yaw: 0,

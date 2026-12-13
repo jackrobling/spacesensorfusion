@@ -1,5 +1,6 @@
 """Run after npm run build with Python Playwright and the chosen browser installed."""
 import argparse
+import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -173,9 +174,92 @@ with sync_playwright() as pw:
     assert page.locator(".records tbody tr").count() == 220
     press("again")
     page.wait_for_function('document.getElementById("count").textContent === "10"')
+    # Exercise the new workspaces, then compare a portable save and the end of its replay.
+    press("files")
+    press("preset-Refit")
+    press("newWatch")
+    page.wait_for_selector("dialog",state="hidden")
+    press("flight")
+    assert "Dione" in page.locator("#ports").inner_text()
+    assert page.locator("#orbitMap").evaluate("""n =>
+        Math.abs(n.width/n.clientWidth-n.height/n.clientHeight) < 0.01
+        && n.getContext("2d").getImageData(0,0,n.width,n.height).data.some(v => v)
+    """)
+    press("dock-0")
+    page.wait_for_selector("[data-a=transfer]")
+    press("transfer")
+    press("speed-300")
+    press("play")
+    page.wait_for_function('document.getElementById("timer").textContent >= "00:02:10"')
+    press("play")
+    page.wait_for_function('document.getElementById("status").textContent === "PAUSED"')
+    assert "received" in page.locator("#berth").inner_text()
+    press("plant")
+    assert page.locator("#mesh .cells i").count() == 96
+    assert page.locator("#module3").get_by_text("Off").count() == 1
+    press("repair-3")
+    page.select_option("#radiator","75")
+    page.select_option("#coolant","50")
+    press("flight")
+    press("releasePort")
+    page.fill("#target0", "45")
+    page.fill("#target1", "-15")
+    page.locator("#helm button").click()
+    page.wait_for_function('document.getElementById("attitude").textContent.includes("-15")')
+    press("play")
+    page.wait_for_function('document.getElementById("timer").textContent >= "00:07:00"')
+    press("play")
+    page.wait_for_function('document.getElementById("status").textContent === "PAUSED"')
+    final_state = page.locator("#stateVector").inner_text()
+    at = page.locator("#timer").inner_text()
+    press("plant")
+    assert page.locator("#module3").get_by_text("On").count() == 1
+    assert page.locator("#radiator").input_value() == "75"
+    press("files")
+    with page.expect_download() as saved:
+        press("save")
+    data = Path(saved.value.path()).read_bytes()
+    recording = json.loads(data)
+    assert recording["config"]["propellant"] == 287
+    assert recording["orders"][-1]["command"]["target"] == [45,-15,0]
+    def load_file(action, payload):
+        with page.expect_file_chooser() as chooser:
+            press(action)
+        chooser.value.set_files({"name":"test.json","mimeType":"application/json","buffer":payload})
+    load_file("import", b'{"format":"broken"}')
+    page.wait_for_function('document.getElementById("fileStatus").textContent.includes("Invalid")')
+    assert page.locator("#timer").inner_text() == at
+    load_file("playback",data)
+    page.wait_for_function('document.getElementById("status").textContent.startsWith("REPLAY")')
+    press("speed-300")
+    press("play")
+    page.wait_for_function('document.getElementById("status").textContent === "REPLAY END"')
+    press("flight")
+    assert page.locator("#stateVector").inner_text() == final_state
+    press("files")
+    page.fill("#seekAt","50")
+    press("seek")
+    page.wait_for_function('document.getElementById("timer").textContent === "00:00:50"')
+    press("files")
+    press("take")
+    page.wait_for_function('document.getElementById("status").textContent === "PAUSED"')
+    press("files")
+    load_file("import",data)
+    page.wait_for_selector("dialog",state="hidden")
+    press("flight")
+    assert page.locator("#stateVector").inner_text() == final_state
+    press("files")
+    press("preset-Standard")
+    press("newWatch")
+    page.wait_for_selector("dialog",state="hidden")
     for width,height in [(1440,900),(1280,720),(1024,768),(390,844),(360,740)]:
         page.set_viewport_size({"width":width, "height":height})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for desk in ["flight","plant"]:
+            press(desk)
+            assert page.locator("header").evaluate("n => n.scrollWidth <= innerWidth")
+            assert page.locator("#desk").evaluate("n => n.scrollWidth <= n.clientWidth")
+            page.locator("#desk [data-a=plot]").click()
         if width < 960:
             press("trackPanel")
             assert page.locator("#left").evaluate("n => n.scrollWidth <= n.clientWidth")
@@ -199,6 +283,7 @@ with sync_playwright() as pw:
     press("menu")
     press("restart")
     press("again")
+    page.wait_for_selector("dialog",state="hidden")
     page.wait_for_function('document.getElementById("timer").textContent === "00:00:00"')
     if options.full:
         page.set_viewport_size({"width":1280, "height":720})
@@ -211,6 +296,7 @@ with sync_playwright() as pw:
         if options.capture:
             page.screenshot(path=options.capture.with_name("debrief.png"))
         press("again")
+        page.wait_for_selector("dialog",state="hidden")
         page.wait_for_selector("#range")
     assert not errors, errors
     assert not external, external

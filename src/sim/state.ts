@@ -1,3 +1,6 @@
+import type { Plant } from './plant.ts'
+import type { World, Orbit, Vec } from './flight.ts'
+import type { Scenario } from './scenario.ts'
 import {
   exercises as E,
   type Kind,
@@ -8,6 +11,8 @@ import {
   type Twist,
 } from './data.ts'
 export type Track = {
+  orbit: Orbit
+  trail: Vec[]
   id: number
   range: number
   initial: number
@@ -32,6 +37,11 @@ export type Settings = { [K in keyof typeof E.defaults]: (typeof E.defaults)[K] 
 export type Job = { id: number | null; key: Task | Piece; start: number; due: number; crew: boolean }
 export type Notice = { time: number; channel: string; text: string }
 export type Order =
+  | { type: 'attitude'; target: Vec }
+  | { type: 'dock'; index: number }
+  | { type: 'isolate' | 'repair'; index: number }
+  | { type: 'coolant' | 'radiator'; value: number }
+  | { type: 'transfer' }
   | { type: 'posture'; value: Posture }
   | { type: 'settings'; value: Partial<Settings> }
   | { type: 'task'; id: number; key: Task }
@@ -42,6 +52,21 @@ export type Order =
 export type Sample = {
   t: number
   hull: number
+  aux: Record<
+    | 'height'
+    | 'speed'
+    | 'accel'
+    | 'turn'
+    | 'flux'
+    | 'output'
+    | 'store'
+    | 'transfer'
+    | 'temperature'
+    | 'reject'
+    | 'solar'
+    | 'rate',
+    number
+  >
   heatGJ: number
   exposure: number
   propellant: number
@@ -50,6 +75,9 @@ export type Sample = {
   net: number
 }
 export type Sim = {
+  plant: Plant
+  world: World
+  config: Scenario
   samples: Sample[]
   t: number
   seed: number

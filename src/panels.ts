@@ -1,18 +1,8 @@
+import { files } from './files.ts'
 import { act, tool, legend } from './ui.ts'
 import { power, dryMass, name, type Frame, type Track } from './sim/core.ts'
 import { results } from './sim/watch.ts'
-import {
-  ids,
-  grades,
-  glyphs,
-  pieces,
-  tasks,
-  kinds,
-  rules,
-  exercises as E,
-  postures,
-  type Piece,
-} from './sim/data.ts'
+import { ids, grades, glyphs, pieces, tasks, kinds, rules, exercises as E, type Piece } from './sim/data.ts'
 import { icon, mark, time, num, km, className } from './art.ts'
 
 const btn = (key: string, body: string) => act(key, body, '', 'outline')
@@ -62,7 +52,7 @@ function report(s: Frame) {
  ]
    .map(([k, v]) => '<div>' + k + '<b>' + v + '</b></div>')
    .join('')}</div>
- ${tabs(strong('again', icon('reset') + 'Stand another watch'))}
+ ${tabs(btn('files', 'Save / replay'), strong('again', icon('reset') + 'Stand another watch'))}
  ${block('Intelligence', s.twists.length ? s.twists.map((k) => rules[k]).join(' · ') : 'No changes reported.')}
  ${block(
    'Heat by station',
@@ -121,16 +111,18 @@ function systems(s: Frame) {
     row('Retained mass', num(s.mass / 1000) + ' t') +
     row('Propellant remaining', num((s.mass - dryMass(s)) / 1000) + ' t') +
     row('Drive acceleration', d.gravity.toFixed(4) + ' g') +
-    row('Radiator deployment', postures[s.posture].wings * 100 + '%') +
+    row('Radiator deployment', Math.round(s.plant.wings * 100) + '%') +
     row('Exposure', Math.round(s.exposure) + ' / 100') +
     block(
       'Thermal balance',
-      row('Heat generation', d.draw.toFixed(1) + ' MW') +
+      row('Hotel + station demand', d.draw.toFixed(1) + ' MW') +
+        row('Coolant to jacket', s.plant.exchange.toFixed(1) + ' MW') +
+        row('Heat pump lift', s.plant.lift.toFixed(1) + ' MW') +
         row('Propellant cooling', d.cooling.toFixed(1) + ' MW') +
-        row('Net load', (d.net > 0 ? '+' : '') + d.net.toFixed(2) + ' MW') +
+        row('Jacket rate', (d.net > 0 ? '+' : '') + d.net.toFixed(2) + ' MW') +
         row('Sink', (s.heat / 1000).toFixed(1) + ' / 150 GJ'),
     ) +
-    '<p>Combat uses partial radiators. Cruise and Sprint deploy the wings fully. Sprint trades mass for cooling. EMCON coasts and restricts active tasks. Exposure records how conspicuous the watch has become.</p>' +
+    '<p>The radiator schedule follows posture unless overridden in Plant. Sprint trades mass for cooling. EMCON coasts and restricts active tasks. Exposure records how conspicuous the watch has become.</p>' +
     tabs(
       s.litres ? btn('vent', 'Vent sink') : 'Water spent',
       btn('inspect', 'Inspect ship'),
@@ -173,10 +165,21 @@ function readings(s: Frame, t?: Track) {
     tabs(btn('brief', 'Read the key'), strong('close', 'Return'))
   )
 }
-export function panel(page: string, s: Frame, t: Track | undefined, last: string) {
+export function panel(
+  page: string,
+  s: Frame,
+  t: Track | undefined,
+  last: string,
+  replay: number | null,
+  count: number,
+) {
   let title = '',
     body = ''
   switch (page) {
+    case 'files':
+      title = 'Watch files'
+      body = files(s, replay, count)
+      break
     case 'brief':
       title = 'Watch briefing'
       body = brief()
@@ -215,6 +218,7 @@ export function panel(page: string, s: Frame, t: Track | undefined, last: string
         [
           ['brief', 'book', 'Briefing'],
           ['log', 'log', 'Event log'],
+          ['files', 'book', 'Files and scenario editor'],
           ['settings', 'tune', 'Settings and speed'],
           ['systems', 'gauge', 'Ship systems'],
           ['restart', 'reset', 'Restart scenario'],

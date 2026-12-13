@@ -1,6 +1,9 @@
+import { deskLayout, renderDesk, mapView, slewTarget } from './desk.ts'
+import { fileAction, downloaded } from './files.ts'
 import { Profile } from './profile.ts'
 import './style.css'
 import './controls.css'
+import './desk.css'
 import { connect } from './engine.ts'
 import { debug } from './debug.ts'
 import { Plot, layers } from './plot.ts'
@@ -38,10 +41,13 @@ function game() {
     dir = 1,
     filter = 'All',
     sensors = true
+  let desk = ''
   let page = '',
     resume = false,
     toastTimer = 0
   const pages: string[] = []
+  let replay: number | null = null,
+    count = 0
   let rows: Track[] = []
   const modal = el('modal') as HTMLDialogElement
   let sound = false,
@@ -64,35 +70,53 @@ function game() {
     }
   }
   const toast = (msg: string) => {
-    txt('toast', msg)
+    txt(desk ? 'deskToast' : 'toast', msg)
     clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => txt('toast', ''), 3000)
+    toastTimer = window.setTimeout(() => {
+      txt('toast', '')
+      txt('deskToast', '')
+    }, 3000)
   }
   const current = () => s.tracks.find((t) => t.id === sel)
   const render = (followFilter = false) => {
-    rows = register(s, sort, dir, filter)
-    if (!current() || (followFilter && rows.length && !rows.some((t) => t.id === sel)))
-      sel = rows[0]?.id ?? s.tracks[0]?.id ?? 0
-    const t = current()
-    plot.show(s, sel, playing)
-    profile.show(s, sel)
-    table(s, rows, sel, sort, dir, filter)
-    status(s)
-    detail(s, t)
-    for (const b of document.querySelectorAll<HTMLButtonElement>('.arrows button:not(.mobile)'))
-      b.disabled = !rows.length
-    orders(s, t, sensors)
+    if (desk) renderDesk(s)
+    else {
+      rows = register(s, sort, dir, filter)
+      if (!current() || (followFilter && rows.length && !rows.some((t) => t.id === sel)))
+        sel = rows[0]?.id ?? s.tracks[0]?.id ?? 0
+      const t = current()
+      plot.show(s, sel, playing)
+      profile.show(s, sel)
+      table(s, rows, sel, sort, dir, filter)
+      status(s)
+      detail(s, t)
+      for (const b of document.querySelectorAll<HTMLButtonElement>('.arrows button:not(.mobile)'))
+        b.disabled = !rows.length
+      orders(s, t, sensors)
+    }
     bar(s, playing, speed)
+    if (replay !== null) txt('status', s.t === replay ? 'REPLAY END' : playing ? 'REPLAY' : 'REPLAY Ⅱ')
   }
-  const receive = ({ state, playing: run, speed: rate, message }: Packet) => {
+  const receive = (packet: Packet) => {
+    const { state, playing: run, speed: rate, message } = packet
+    count = packet.count
+    replay = packet.replay
+    if (packet.saved) downloaded(packet.saved)
+    if (page === 'files' && playing && !run && !packet.loaded && !packet.saved)
+      modal.innerHTML = panel(page, state, undefined, pages.at(-1) ?? '', replay, count)
+    if (packet.loaded) resetDisplay()
     if (s && state.hits > s.hits) tune(140)
     if (s && s.wave !== state.wave) tune(880)
     playing = run
     speed = rate
     s = state
-    if (message) toast(message)
+    if (message) {
+      if (page === 'settings' && replay !== null) open('settings', true)
+      if (page === 'files') txt('fileStatus', message)
+      else toast(message)
+    }
     render()
-    if (s.end && page !== 'debrief') open('debrief')
+    if (s.end && page !== 'debrief' && page !== 'files') open('debrief')
   }
   const pick = (id: number, scroll = false) => {
     sel = id
@@ -100,7 +124,10 @@ function game() {
     if (scroll) document.getElementById('r' + id)?.parentElement?.scrollIntoView({ block: 'nearest' })
   }
   const close = () => {
-    if (s.end && page === 'debrief') return
+    if (s.end) {
+      if (page !== 'debrief') open('debrief', true)
+      return
+    }
     modal.close()
     page = ''
     pages.length = 0
@@ -114,7 +141,10 @@ function game() {
     }
     if (!back && key !== page && page) pages.push(page)
     page = key
-    modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '')
+    modal.innerHTML = panel(key, s, current(), pages.at(-1) ?? '', replay, count)
+    if (replay !== null && key === 'settings') {
+      for (const n of modal.querySelectorAll<HTMLInputElement>('[data-setting]')) n.disabled = true
+    }
     if (!modal.open) modal.showModal()
     modal.scrollTop = 0
   }
@@ -127,12 +157,14 @@ function game() {
     const r = modal.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close()
   }
-  function reset(stress = false) {
+  function resetDisplay() {
     resume = false
     page = ''
     pages.length = 0
     clearTimeout(toastTimer)
     txt('toast', '')
+    txt('deskToast', '')
+    switchDesk('')
     sel = 104
     filter = 'All'
     sort = 'id'
@@ -143,11 +175,10 @@ function game() {
     plot.flat = false
     plot.reset(true)
     el('app').className = ''
-    highlight('plot', ['plot', 'ship'])
+    highlight('plot', ['plot', 'ship', 'flight', 'plant'])
     highlight('sensors', ['sensors', 'defence'])
     document.querySelector('[data-a="3d"]')!.classList.add('on')
     document.querySelector('[data-a="2d"]')!.classList.remove('on')
-    send({ type: 'reset', stress })
   }
   const drawers = (which = '') => {
     for (const a of ['details', 'trackPanel']) el('app').classList.toggle(a, a === which)
@@ -182,13 +213,36 @@ function game() {
     const next = index < 0 ? (delta > 0 ? 0 : rows.length - 1) : (index + delta + rows.length) % rows.length
     pick(rows[next].id, true)
   }
+  function switchDesk(which: string) {
+    desk = which
+    for (const n of document.querySelectorAll<HTMLElement>('main>aside, main>.centre')) n.inert = !!which
+    deskLayout(which, s, () => {
+      if (desk) renderDesk(s)
+    })
+  }
+  window.addEventListener('resize', () => {
+    if (desk) renderDesk(s)
+  })
+  document.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if ((event.target as HTMLElement).id === 'helm') send({ type: 'attitude', target: slewTarget() })
+  })
   function run(a: string) {
     if (!s) return
     if (a !== 'filter' && a !== 'layers' && !a.startsWith('layer-')) hide()
     const [key, v, record] = a.split('-')
     const t = current()
     if (a !== 'sound') tune()
+    if (page === 'files' && fileAction(key, v, send)) return
     switch (key) {
+      case 'take':
+        resume = false
+        send({ type: 'control' })
+        close()
+        break
+      case 'files':
+        open('files')
+        break
       case 'posture':
         send({ type: 'posture', value: v as Posture })
         break
@@ -263,13 +317,33 @@ function game() {
             .join(''),
         )
         break
+      case 'mapPlan':
+      case 'mapFit':
+        mapView(key === 'mapPlan')
+        render()
+        break
+      case 'dock':
+      case 'isolate':
+      case 'repair':
+        send({ type: key, index: +v })
+        break
+      case 'transfer':
+        send({ type: key })
+        break
+      case 'releasePort':
+        send({ type: 'dock', index: -1 })
+        break
+      case 'flight':
+      case 'plant':
       case 'plot':
       case 'ship':
         drawers()
+        switchDesk(['flight', 'plant'].includes(key) ? key : '')
         plot.ship = a === 'ship'
         plot.change()
-        highlight(key, ['plot', 'ship'])
+        highlight(key, ['plot', 'ship', 'flight', 'plant'])
         el('app').classList.toggle('inspect', plot.ship)
+        render()
         break
       case '3d':
       case '2d':
@@ -325,10 +399,10 @@ function game() {
         close()
         break
       case 'again':
-        reset()
+        send({ type: 'reset' })
         break
       case 'exercise':
-        reset(true)
+        send({ type: 'reset', stress: true })
         break
       case 'close':
         close()
@@ -364,6 +438,10 @@ function game() {
   })
   document.addEventListener('change', (e) => {
     const node = e.target as HTMLInputElement
+    if (node.id === 'coolant' || node.id === 'radiator') {
+      if (replay !== null) node.value = String(node.id === 'coolant' ? s.plant.flow : s.plant.override)
+      send({ type: node.id, value: +node.value })
+    }
     if (node.id === 'posture') send({ type: 'posture', value: node.value as Posture })
     if (node.dataset.setting)
       send({
@@ -387,10 +465,12 @@ function game() {
       return
     const k = e.key.toLowerCase()
     if (k === 'escape') {
+      if (desk) run('plot')
       hide()
       drawers()
       return
     }
+    if (desk && ![' ', 'b', 'l', 'i'].includes(k)) return
     if (k.startsWith('arrow')) {
       e.preventDefault()
       if (e.shiftKey || k === 'arrowup' || k === 'arrowdown')

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { physical as P, postures, exercises as E } from './sim/data.ts'
+import { physical as P, exercises as E } from './sim/data.ts'
 import type { Frame } from './sim/core.ts'
 
 /** Parcae's local frame has the bow along +X and dorsal along +Y. */
@@ -184,7 +184,7 @@ export class Vessel {
   ) {
     const size = Math.min(w, h) * 0.99 * Math.max(1, scale)
     const res = Math.floor(size * Math.min(devicePixelRatio || 1, 2))
-    const target = postures[s.posture].wings
+    const target = s.plant.wings
     const delta = Math.min(0.05, (time - this.lastTime) * 0.001)
     this.lastTime = time
     this.deployed = reduced

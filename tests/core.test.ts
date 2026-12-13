@@ -68,13 +68,16 @@ test('engineering readings are bounded, sampled in simulation time and restart c
   assert.equal(s.samples[1].draw, 32)
   advance(s, 30)
   assert.equal(s.samples[2].draw, 24)
-  advance(s, 1805)
+  advance(s, 1800)
   assert.equal(s.samples.length, 61)
   assert.equal(s.samples[0].t, 60)
   assert.equal(s.samples.at(-1)?.t, 1860)
   const current = frame(s)
   const last = current.samples.at(-1)!
-  assert.equal(last.net, last.draw - last.cooling)
+  assert.equal(last.net, s.load)
+  assert.ok(
+    Math.abs(last.net - (s.plant.exchange - s.plant.lift - s.plant.hydrogen - s.plant.spilled)) < 1e-8,
+  )
   assert.equal(start().samples.length, 1)
 })
 
@@ -120,7 +123,10 @@ test('a split opens child records at the split time without restarting their mot
   const child = s.tracks.find((t) => t.id === nextId)!
   assert.equal(child.opened, 2765)
   assert.equal(child.born, group.born)
-  assert.ok(child.range < child.initial)
+  assert.equal(child.range, group.range)
+  assert.notEqual(child.range, group.initial)
+  advance(s, 60)
+  assert.notEqual(child.range, child.initial)
 })
 
 test('a plot-wide job stays independent of the selected record and can be cancelled', () => {

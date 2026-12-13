@@ -1,3 +1,4 @@
+import { norm, sub } from '../src/sim/flight.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -55,7 +56,8 @@ test('state invariants across ' + count + ' seeded watches with mixed inputs', (
       assert.equal(s.samples.at(-1)?.t, s.t - (s.t % samplePeriod), at)
       for (const t of s.tracks) {
         assert.ok(t.opened <= s.t && s.t < t.due && t.due <= E.duration, at)
-        assert.ok(t.range >= 0 && t.range <= t.initial, at)
+        if (t.range)
+          assert.equal(t.range, Math.max(1, Math.round(norm(sub(t.orbit.p, s.world.ship.p)) / 1000)), at)
         assert.ok(
           t.readings.every((r) => r.at >= t.opened && r.at <= s.t),
           at,

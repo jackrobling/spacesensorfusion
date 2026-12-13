@@ -2,7 +2,7 @@ import { Vector3, OrthographicCamera } from 'three'
 import { atlas, colour, num, role } from './art.ts'
 import { sky } from './sky.ts'
 import { clamp, confidence, name, type Frame, type Track } from './sim/core.ts'
-import { exercises as E } from './sim/data.ts'
+import { relative, sub } from './sim/flight.ts'
 import { lag } from './sim/physics.ts'
 import { Vessel } from './vessel.ts'
 
@@ -313,7 +313,9 @@ export class Plot {
       return
     }
     if (this.settings.sun) {
-      const p = this.point(297, 24, 1.08)
+      const f = this.state!.world
+      const sun = relative(sub(f.field.sun, f.ship.p))
+      const p = this.point(sun.bearing, sun.elevation, 1.08)
       glow(c, p, 178, '238,179,110', 0.15)
       glow(c, p, 57, '253,198,115', 0.26)
       glow(c, p, 15, '255,236,173', 0.94)
@@ -377,9 +379,6 @@ export class Plot {
         }
       }
     }
-    if (this.settings.cones) {
-      for (const a of [144, 216]) this.cone(c, this.point(a, 0, radial(E.sector)), 75, '#52a4fd')
-    }
     c.restore()
   }
   cone(c: CanvasRenderingContext2D, p: XY, width: number, color: string) {
@@ -433,14 +432,16 @@ export class Plot {
       label(c, 'ID   MAX%', this.w - 12, 17, '#b8ced8', 11)
       label(c, 'km    EL°', this.w - 12, 33, '#8fa9b5', 10)
     }
-    for (const [index, b] of [144, 216].entries()) {
-      const p = this.point(b, 0, radial(E.sector))
+    for (const [index, o] of s.world.fleet.slice(2, 4).entries()) {
+      const b = relative(sub(o.p, s.world.ship.p))
+      const p = this.point(b.bearing, b.elevation, radial(b.range))
+      if (this.settings.cones) this.cone(c, p, 75, '#52a4fd')
       this.symbol(c, 4, p, 15)
       if (this.settings.names) {
         c.textAlign = index ? 'left' : 'right'
         const px = p.x + (index ? 13 : -13)
         label(c, index ? 'F82 HEBE' : 'F81 IRIS', px, p.y - 6, colour(4), 11)
-        label(c, num(E.sector), px, p.y + 8, '#9eb3bd', 10)
+        label(c, num(b.range), px, p.y + 8, '#9eb3bd', 10)
         occupied.push([p.x - (index ? 10 : 76), p.y - 14, p.x + (index ? 76 : 10), p.y + 15])
       }
     }
@@ -485,10 +486,17 @@ export class Plot {
         c.setLineDash([7, 5])
         line(c, { x, y }, this.point(t.bearing, t.elevation, 1.52))
         c.setLineDash([])
-      } else if (this.settings.tails && t.range < t.initial) {
-        const start = this.point(t.bearing, t.elevation, radial(t.initial))
+      } else if (this.settings.tails && t.trail.length) {
+        let start = p
+        c.beginPath()
+        c.moveTo(p.x, p.y)
+        for (let i = t.trail.length - 1; i >= 0; i--) {
+          const [az, el, km] = t.trail[i]
+          start = this.point(az, el, radial(km))
+          c.lineTo(start.x, start.y)
+        }
         c.strokeStyle = a + '65'
-        line(c, p, start)
+        c.stroke()
         c.fillStyle = a + '98'
         circle(c, start, 1.5, true)
       }
